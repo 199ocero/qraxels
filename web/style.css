@@ -35,6 +35,7 @@ li.you .text { color: var(--you); }
 .gate { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
 .gate .script { max-height: 260px; overflow: auto; margin: 0; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; background: var(--bg); padding: 8px; border-radius: 6px; }
 .gate video { width: 100%; max-height: 420px; background: #000; border-radius: 6px; }
+.gate .studio { width: 100%; height: 75vh; border: 0; border-radius: 6px; background: #000; }
 .gate textarea, .gate select, .chat input, .chat form select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .gate textarea { resize: vertical; }
 .row { display: flex; gap: 8px; }

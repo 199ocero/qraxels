@@ -7,11 +7,14 @@
   },
   "scripts": {
     "start": "tsx server/index.ts",
+    "preview": "tsx scripts/preview.ts",
+    "redraw": "tsx scripts/redraw.ts",
     "setup": "tsx server/setup.ts",
     "test": "node --import tsx --test \"server/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "studio": "remotion studio remotion/index.ts",
-    "stills": "tsx server/stills.ts"
+    "stills": "tsx server/stills.ts",
+    "cast-sheet": "tsx server/cast-sheet.ts"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",

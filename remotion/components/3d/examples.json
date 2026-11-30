@@ -1,0 +1,521 @@
+{
+ "Piggy": {
+  "label": "SAVE DAILY"
+ },
+ "Masonry": {
+  "label": "NO MORTAR"
+ },
+ "GasPump": {
+  "label": "GAS PRICES"
+ },
+ "Fire": {
+  "label": "NO FEAR"
+ },
+ "Sword": {
+  "label": "DRAW STEEL"
+ },
+ "Anvil": {
+  "label": "KEEP STRIKING"
+ },
+ "Shield": {
+  "label": "DEFENCE"
+ },
+ "Breakthrough": {
+  "label": "BREAK THROUGH"
+ },
+ "Hurdles": {
+  "label": "KEEP GOING"
+ },
+ "Rope": {
+  "label": "KEEP CLIMBING"
+ },
+ "TugOfWar": {
+  "label": "OVER THE LINE"
+ },
+ "Pushup": {
+  "label": "DAILY REPS"
+ },
+ "Swim": {
+  "label": "SWIM"
+ },
+ "JumpRope": {
+  "label": "FASTER"
+ },
+ "Bike": {
+  "label": "Uphill"
+ },
+ "Start": {
+  "label": "START NOW"
+ },
+ "Finish": {
+  "label": "THE LAST MILE"
+ },
+ "Press": {
+  "label": "HOLD THE LINE"
+ },
+ "Countdown": {
+  "label": "READY?"
+ },
+ "Atlas": {
+  "label": "THE WEIGHT"
+ },
+ "Tunnel": {
+  "label": "KEEP GOING"
+ },
+ "Elevator": {
+  "label": "TOP FLOOR"
+ },
+ "Umbrella": {
+  "label": "SUN COMES OUT"
+ },
+ "Escalator": {
+  "label": "Against the flow"
+ },
+ "Fist": {
+  "label": "HOLD ON"
+ },
+ "Heartbeat": {
+  "label": "BACK AGAIN"
+ },
+ "Parachute": {
+  "label": "PLAN B"
+ },
+ "Pit": {
+  "label": "CLIMB OUT"
+ },
+ "Ceiling": {
+  "label": "BREAK THROUGH"
+ },
+ "Tornado": {
+  "label": "STAY PUT"
+ },
+ "Fly": {
+  "label": "Fly high"
+ },
+ "Cards": {
+  "label": "Fragile"
+ },
+ "Chess": {
+  "label": "Checkmate"
+ },
+ "Giza": {
+  "label": "GIZA"
+ },
+ "Sledge": {
+  "label": "Wet sand"
+ },
+ "Aqueduct": {
+  "label": "Aqueduct"
+ },
+ "Obelisk": {
+  "label": "OBELISK"
+ },
+ "GreatWall": {
+  "label": "Great Wall"
+ },
+ "Lever": {
+  "label": "LEVER"
+ },
+ "Stonehenge": {
+  "label": "Stonehenge"
+ },
+ "Trebuchet": {
+  "label": "Trebuchet"
+ },
+ "Pulley": {
+  "label": "BLOCK & TACKLE"
+ },
+ "Waterwheel": {
+  "label": "Water power"
+ },
+ "Colosseum": {
+  "label": "COLOSSEUM"
+ },
+ "Treadwheel": {
+  "label": "Treadwheel"
+ },
+ "Arch": {
+  "label": "Roman arch"
+ },
+ "Scroll": {
+  "label": "THE SCROLL"
+ },
+ "Trireme": {
+  "label": "TRIREME"
+ },
+ "Ruins": {
+  "label": "Ancient Athens"
+ },
+ "Sundial": {
+  "label": "SUNDIAL"
+ },
+ "Screw": {
+  "label": "ARCHIMEDES"
+ },
+ "Dig": {
+  "label": "Dig site"
+ },
+ "Quarry": {
+  "label": "Plug & feather"
+ },
+ "Tablet": {
+  "label": "Ur-Namma"
+ },
+ "Tomb": {
+  "label": "The Tomb"
+ },
+ "Road": {
+  "label": "ROMAN ROAD"
+ },
+ "Telegraph": {
+  "label": "Morse code"
+ },
+ "Hieroglyphs": {
+  "label": "Menkheperre"
+ },
+ "Timeline": {
+  "events": [
+   {
+    "year": "1903",
+    "label": "First flight"
+   },
+   {
+    "year": "1927",
+    "label": "Atlantic solo"
+   },
+   {
+    "year": "1947",
+    "label": "Sound barrier"
+   },
+   {
+    "year": "1969",
+    "label": "Moon landing"
+   }
+  ]
+ },
+ "Dome": {
+  "label": "Pantheon"
+ },
+ "Moai": {
+  "label": "Walking moai"
+ },
+ "Concrete": {
+  "label": "ROMAN CONCRETE"
+ },
+ "Canal": {
+  "label": "CANAL LOCK"
+ },
+ "Printing": {
+  "label": "PRINTING PRESS"
+ },
+ "Buttress": {
+  "label": "Flying buttress"
+ },
+ "Petra": {
+  "label": "PETRA"
+ },
+ "StepPyramid": {
+  "label": "ZIGGURAT"
+ },
+ "Steam": {
+  "label": "STEAM POWER"
+ },
+ "Castle": {
+  "label": "Medieval keep"
+ },
+ "Terraces": {
+  "label": "RICE TERRACES"
+ },
+ "Suspension": {
+  "label": "GOLDEN GATE"
+ },
+ "Dam": {
+  "label": "HYDRO POWER"
+ },
+ "Pagoda": {
+  "label": "SHINBASHIRA"
+ },
+ "IronTower": {
+  "label": "Iron Tower"
+ },
+ "Hypocaust": {
+  "label": "HYPOCAUST"
+ },
+ "Windcatcher": {
+  "label": "WINDCATCHER"
+ },
+ "Borer": {
+  "label": "TUNNEL BORER"
+ },
+ "Rails": {
+  "label": "Railroad"
+ },
+ "Cart": {
+  "label": "Weekly shop"
+ },
+ "Heights": {
+  "items": [
+   {
+    "name": "Pyramid",
+    "meters": 146
+   },
+   {
+    "name": "Big Ben",
+    "meters": 96
+   },
+   {
+    "name": "Statue",
+    "meters": 93
+   }
+  ]
+ },
+ "Feast": {
+  "label": "HOLIDAY DINNER"
+ },
+ "Sewer": {
+  "label": "CLOACA MAXIMA"
+ },
+ "Qanat": {
+  "label": "Qanat"
+ },
+ "Skeleton": {
+  "label": "COPPER SKIN"
+ },
+ "PowerMeter": {
+  "label": "Power bill"
+ },
+ "Servers": {
+  "label": "DATA CENTRES"
+ },
+ "Barrel": {
+  "label": "OIL PRICES"
+ },
+ "CentralBank": {
+  "label": "RATES UP"
+ },
+ "Truck": {
+  "label": "Diesel"
+ },
+ "RateDial": {
+  "label": "INTEREST RATES"
+ },
+ "Mortgage": {
+  "label": "RATES UP"
+ },
+ "Toll": {
+  "label": "TARIFFS"
+ },
+ "ForSale": {
+  "label": "NO BUYERS"
+ },
+ "Pylons": {
+  "label": "POWER GRID"
+ },
+ "Port": {
+  "label": "SHIPPING"
+ },
+ "Gold": {
+  "label": "GOLD"
+ },
+ "Appetite": {
+  "label": "Appetite"
+ },
+ "Stepwell": {
+  "label": "Stepwell"
+ },
+ "Shrink": {
+  "label": "Shrinkflation"
+ },
+ "Doorbuster": {
+  "label": "BLACK FRIDAY"
+ },
+ "Assistant": {
+  "label": "AI SHOPPING"
+ },
+ "Layoff": {
+  "label": "LAID OFF"
+ },
+ "SaleMonth": {
+  "label": "BLACK FRIDAY"
+ },
+ "Vise": {
+  "label": "SQUEEZED"
+ },
+ "Dollar": {
+  "label": "Inflation"
+ },
+ "Parcels": {
+  "label": "ONLINE ORDERS"
+ },
+ "Supply": {
+  "label": "Supply chain"
+ },
+ "Queue": {
+  "label": "WAITING LIST"
+ },
+ "Strait": {
+  "label": "HORMUZ"
+ },
+ "Robot": {
+  "label": "AI AT WORK"
+ },
+ "Funnel": {
+  "label": "ONE CHOICE"
+ },
+ "Snacks": {
+  "label": "UNSOLD"
+ },
+ "Spillover": {
+  "label": "Knock-on prices"
+ },
+ "Race": {
+  "label": "COST OF LIVING"
+ },
+ "PowerBill": {
+  "label": "Power bill"
+ },
+ "Squeeze": {
+  "label": "COST OF LIVING"
+ },
+ "Flood": {
+  "label": "INFLATION"
+ },
+ "Valve": {
+  "label": "SLOWDOWN"
+ },
+ "TwoPrices": {
+  "label": "Same box"
+ },
+ "Profile": {
+  "label": "YOUR DATA"
+ },
+ "Watching": {
+  "label": "Surge pricing"
+ },
+ "ShelfLabel": {
+  "label": "Surge pricing"
+ },
+ "Hog": {
+  "label": "HOG PRICES"
+ },
+ "DriveThru": {
+  "label": "THE LINE GROWS"
+ },
+ "MenuBoard": {
+  "label": "BACK ON MENU"
+ },
+ "Limited": {
+  "label": "LIMITED TIME"
+ },
+ "TopTen": {
+  "label": "Top earners"
+ },
+ "Distribution": {
+  "label": "INCOME"
+ },
+ "ThenNow": {
+  "label": "GROCERIES"
+ },
+ "Hourglass": {
+  "label": "Time's up"
+ },
+ "Phone": {
+  "label": "ENDLESS FEED"
+ },
+ "Chart": {
+  "label": "COMEBACK",
+  "trend": "comeback"
+ },
+ "Split": {
+  "left": "them",
+  "right": "you"
+ },
+ "Scale": {
+  "left": "Talent",
+  "right": "Habits"
+ },
+ "Jar": {
+  "stat": {
+   "label": "Savings",
+   "from": 0,
+   "to": 12500,
+   "prefix": "$"
+  }
+ },
+ "Clock": {
+  "label": "NO TIME LEFT"
+ },
+ "Cash": {
+  "stat": {
+   "label": "SAVED",
+   "to": 12000,
+   "from": 0,
+   "prefix": "$"
+  }
+ },
+ "Pie": {
+  "label": "MARKET SHARE"
+ },
+ "Bulb": {
+  "label": "BIG IDEA"
+ },
+ "Plan": {
+  "items": [
+   "Save first",
+   "Cut debt",
+   "Invest monthly"
+  ]
+ },
+ "Chains": {
+  "label": "BREAK FREE"
+ },
+ "Ladder": {
+  "label": "KEEP CLIMBING"
+ },
+ "Tree": {
+  "label": "Growth"
+ },
+ "Gears": {
+  "label": "TEAMWORK"
+ },
+ "Stars": {
+  "label": "Connect the dots"
+ },
+ "Maze": {
+  "label": "FIND THE WAY"
+ },
+ "Gauge": {
+  "label": "REDLINE"
+ },
+ "Deal": {
+  "label": "IT'S A DEAL"
+ },
+ "Fork": {
+  "left": "Easy",
+  "right": "Better"
+ },
+ "Leak": {
+  "label": "Spending"
+ },
+ "Seesaw": {
+  "label": "BALANCE"
+ },
+ "Faucet": {
+  "label": "Passive income"
+ },
+ "Calendar": {
+  "label": "30 DAYS"
+ },
+ "Door": {
+  "label": "NEW START"
+ },
+ "Iceberg": {
+  "label": "Hidden depth"
+ },
+ "Gate": {
+  "label": "ACCESS GRANTED"
+ },
+ "Stacks": {
+  "label": "Compounding"
+ }
+}

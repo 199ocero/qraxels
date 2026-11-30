@@ -2,10 +2,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { transformSync } from "esbuild";
 import { z } from "zod";
-import { ROOT, dir, type State } from "../project.ts";
+import { ROOT, dir, readJson, type State } from "../project.ts";
+import { lookOf, type Script } from "../schemas.ts";
 import { OPUS, runClaude } from "../claude.ts";
 import { fill } from "./claude-bots.ts";
 import type { VoicedScenes } from "./voice.ts";
+import { soundList, type Need } from "../sounds.ts";
 import type { TallAs } from "../../remotion/Explainer.tsx";
 
 // Each scene with a shot gets its own picture, written as a small component in the library's drawing kit, so no two
@@ -19,8 +21,18 @@ export const toJs = (tsx: string) => transformSync(tsx, { loader: "tsx", format:
 const IMPORTS = ["react", "react/jsx-runtime", "remotion", "three", "kit"];
 
 // Problems that would make the drawing crash or vary between frames; empty when it's fine.
-export function checkDrawing(code: string): string[] {
+// `cast`: a story Short's cast names. Then every character must be a cast member (hooded({ ...cast.name, … })) or a grey
+// extra ("#888888"), so each one looks the same in every scene and nobody is invented or dressed from raw shapes.
+export function checkDrawing(code: string, cast?: string[]): string[] {
   const out: string[] = [];
+  if (cast?.length) {
+    for (const call of calls(code, /\bhooded\s*\(|<Figure\b/g)) {
+      const who = [...call.matchAll(/\.\.\.\s*cast\.(\w+)/g)].map((m) => m[1]);
+      const unknown = who.filter((n) => !cast.includes(n));
+      if (unknown.length) out.push(`it uses cast.${unknown[0]}, but the cast is only ${cast.map((n) => `cast.${n}`).join(", ")}`);
+      else if (!who.length && !/["']#888888["']/.test(call)) out.push(`a character isn't from the cast: \`${call.slice(0, 80)}…\`. Spread a cast member, hooded({ ...cast.${cast[0]}, pose, mood }), or make it a grey extra with color: "#888888"`);
+    }
+  }
   try {
     toJs(code);
   } catch (e) {
@@ -35,6 +47,31 @@ export function checkDrawing(code: string): string[] {
   if (/function\s+stage\s*\(|(const|let|var)\s+stage\s*=/.test(code)) out.push('it defines its own stage(); import stage from "kit" instead (it changes with the canvas)');
   return out;
 }
+
+// Each hooded(...) call's arguments / <Figure …> tag, found by matching brackets from where `re` matches.
+function calls(code: string, re: RegExp): string[] {
+  const out: string[] = [];
+  for (const m of code.matchAll(re)) {
+    const tag = m[0].startsWith("<");
+    let depth = 0, i = m.index! + m[0].length - (tag ? 0 : 1);
+    for (; i < code.length; i++) {
+      const c = code[i];
+      if (c === "(" || c === "{" || (tag && c === "<")) depth++;
+      else if (c === ")" || c === "}" || (tag && c === ">")) depth--;
+      if (depth === 0 && (tag ? c === ">" : c === ")")) break;
+    }
+    out.push(code.slice(m.index!, i + 1));
+  }
+  return out;
+}
+
+// A story Short's cast (script.json), for the drawing prompt and checkDrawing; [] for the other layouts.
+export function castOf(state: State) {
+  if (state.layout !== "explained" || !existsSync(dir(state.id, "script.json"))) return [];
+  return readJson<Script>(dir(state.id, "script.json")).cast ?? [];
+}
+const castBlockOf = (cast: ReturnType<typeof castOf>) =>
+  cast.map((m) => `- cast.${m.name}: ${m.color} ${m.top}${m.hat ? `, ${m.hat}` : ""}${m.item ? `, ${m.item}` : ""}, ${m.pants} trousers, ${m.shoes} sneakers → ${JSON.stringify(lookOf(m))}`).join("\n") || "(no cast)";
 
 // Each scene's drawing as JS, or null where there's none (or it no longer compiles: the library picture plays).
 export function drawnOf(id: string, n: number): (string | null)[] {
@@ -66,33 +103,44 @@ function sourceOf(file: string, name: string): string {
   return src.slice(a, src.indexOf("\nexport ", a + 3)).trim();
 }
 
-const Drawing = z.object({ code: z.string().min(80) });
+// `missing`: sounds the scene needs that the library lacks (prompts/draw-3d.md); the build finds real recordings of them.
+const Drawing = z.object({
+  code: z.string().min(80),
+  missing: z.array(z.object({ id: z.string().regex(/^[a-z][a-z0-9_]{1,30}$/), kind: z.enum(["bed", "spot"]), desc: z.string().min(8).max(160), search: z.string().min(2).max(60) })).max(3).optional(),
+});
+// Sounds the drawings asked for, per project (projects/{id}/draw/needs.json), for sourceSounds.
+export const needsPath = (id: string) => dir(id, "draw", "needs.json");
+export const readNeeds = (id: string): Need[] => (existsSync(needsPath(id)) ? JSON.parse(readFileSync(needsPath(id), "utf8")) : []);
 
 // Draws the listed scenes, several at a time. A scene that fails twice keeps its library picture; returns those failures.
 export async function drawScenes(state: State, v: VoicedScenes, todo: { i: number; note?: string }[], activity: (l: string) => void, signal: AbortSignal): Promise<string[]> {
   mkdirSync(dir(state.id, "draw"), { recursive: true });
   const shots = v.scenes.map((s, i) => `${i + 1}. ${s.shot ?? `(${s.component}, from the library)`}`).join("\n");
   const examples = [sourceOf("Built.tsx", "Masonry"), sourceOf("Ancient.tsx", "Obelisk")].join("\n\n");
+  const sounds = soundList();
+  const cast = castOf(state);
+  const castBlock = castBlockOf(cast);
   const failed: string[] = [];
   let done = 0;
   const one = async ({ i, note }: { i: number; note?: string }) => {
     const s = v.scenes[i];
     const secs = (s.end ?? 0) - (s.start ?? 0);
     const words = v.words.filter((w) => w.scene === i).map((w) => `${w.word}@${(w.start - (s.start ?? 0)).toFixed(2)}`).join(" ");
-    const vars = { topic: state.topic, n: String(i + 1), shot: s.shot ?? "", narration: s.narration, secs: secs.toFixed(1), frames: String(Math.round(secs * 30)), words, hit: s.hit ?? "none", label: "label" in s.props && s.props.label ? s.props.label : "none", shots, examples };
+    const vars = { sounds, topic: state.topic, n: String(i + 1), shot: s.shot ?? "", narration: s.narration, secs: secs.toFixed(1), frames: String(Math.round(secs * 30)), words, cast: castBlock, hit: s.hit ?? "none", label: "label" in s.props && s.props.label ? s.props.label : "none", shots, examples };
     try {
       const out = await runClaude({
         // Opus: drew cleaner, more believable scenes than Sonnet in a side-by-side test (~80 drawings per long video, so it costs more).
         model: OPUS,
         // Long videos are drawn for the wide 1920x1080 canvas (prompts/draw-long.md).
-        // Scenes the director marked in3d also get the 3D kit (prompts/draw-3d.md).
-        prompt: fill("draw", vars, note, ...(state.layout === "long" ? ["long"] : [])) + (s.in3d ? `\n${fill("draw-3d", vars)}` : ""),
-        schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))),
+        // Every calm-style scene is a 3D world (prompts/draw-3d.md); the motivation style keeps its flat look.
+        prompt: fill("draw", vars, note, ...(state.layout === "long" ? ["long"] : [])) + (s.in3d || state.layout !== "mono" ? `\n${fill("draw-3d", vars)}` : "") + (state.layout === "explained" ? fill("draw-story", vars) : ""), // explained = story Shorts
+        schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code, cast.map((m) => m.name)).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))),
         signal,
       });
       // Long videos' drawings are made for both canvases; the marker tells their Shorts to play them as they are.
       const responsive = state.layout === "long" && !/export const responsive\b/.test(out.code);
       writeFileSync(drawPath(state.id, i), responsive ? `${out.code}\nexport const responsive = true;\n` : out.code);
+      if (out.missing?.length) writeFileSync(needsPath(state.id), JSON.stringify([...readNeeds(state.id), ...out.missing], null, 1));
     } catch (e) {
       if (signal.aborted) throw e;
       failed.push(`scene ${i + 1}: ${(e as Error).message.slice(0, 120)}`);
@@ -125,9 +173,11 @@ export async function drawCover(state: State, name: string, title: string, lines
         : "Safe area: everything that matters stays inside x 90–990, y 300–1600 (the profile grid crops to the centre 3:4, the Shorts player covers the bottom). Stack it: the words in the top third, the hero in the middle, the mascot low.",
       example: readFileSync(join(ROOT, "prompts", "cover-example.tsx"), "utf8").trim(),
     };
+    // Story Shorts: the cover stars the video's own cast in colour (prompts/cover-story.md), checked like the scenes.
+    const cast = castOf(state);
     try {
       // Opus: one or a few covers per video, and they decide the click.
-      const out = await runClaude({ model: OPUS, prompt: fill("cover", vars, note), schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))), signal });
+      const out = await runClaude({ model: OPUS, prompt: fill("cover", vars, note) + (cast.length ? fill("cover-story", { cast: castBlockOf(cast) }) : ""), schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code, cast.map((m) => m.name)).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))), signal });
       mkdirSync(dir(state.id, "covers"), { recursive: true });
       writeFileSync(f, out.code);
     } catch (e) {

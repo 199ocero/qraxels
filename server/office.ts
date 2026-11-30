@@ -137,7 +137,7 @@ export class Office extends EventEmitter {
       this.say(bot.name, "Stopped. Hit Retry to pick it back up.", id);
       return;
     }
-    const gate = P.GATE_AFTER[step];
+    const gate = P.gateAfter(step, state.layout);
     state = this.update(id, (s) => {
       s.steps[step] = "done";
       delete s.notes[step];
@@ -162,6 +162,11 @@ export class Office extends EventEmitter {
       this.say("You", "Script approved.", id);
       this.emitEvent({ type: "handoff", from: "script", to: "scenes", project: id, color: s.color });
       setTimeout(() => this.enqueue(id, "scenes"), this.handoffMs);
+    } else if (s.gate === "preview") {
+      this.update(id, (x) => (x.gate = null));
+      this.say("You", "Preview approved.", id);
+      this.emitEvent({ type: "handoff", from: "build", to: "render", project: id, color: s.color });
+      setTimeout(() => this.enqueue(id, "render"), this.handoffMs);
     } else {
       this.update(id, (x) => {
         x.gate = null;

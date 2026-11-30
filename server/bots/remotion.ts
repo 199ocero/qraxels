@@ -1,14 +1,16 @@
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type RenderMediaOptions } from "@remotion/renderer";
 import type { Job } from "../office.ts";
-import { ROOT, dir, readJson, writeJson, type Layout, type State } from "../project.ts";
-import { CoverCheck, Review, chaptersOf, type FactCheck, type Scene, type Script } from "../schemas.ts";
+import { ROOT, dir, isStory, readJson, writeJson, type Layout, type State } from "../project.ts";
+import { CoverCheck, Review, castLooks, chaptersOf, type FactCheck, type Scene, type Script } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { fill } from "./claude-bots.ts";
 import { readVoiced, run, type VoicedScenes } from "./voice.ts";
-import { drawCover, drawPath, drawScenes, drawnOf, markWideOnly, tallAsOf } from "./draw.ts";
+import { drawCover, drawPath, drawScenes, drawnOf, markWideOnly, readNeeds, tallAsOf } from "./draw.ts";
+import { earshotCheck, playable, sourceSounds } from "../sounds.ts";
+import { bakeOf, buildBlender, renderBlender, renderThree } from "./blender.ts";
 import { musicDirFor, musicLibrary } from "../music.ts";
 import type { ExplainerProps } from "../../remotion/Explainer.tsx";
 import type { ThumbnailProps } from "../../remotion/Thumbnail.tsx";
@@ -48,7 +50,10 @@ export const propsOf = (v: VoicedScenes, id: string, tracks: Track[] = [], layou
   // An explainer plays its track from the top (a slow intro suits it) instead of jumping to the full beat.
   const music = found && calm ? { ...found, start: 0 } : found;
   // null, not a missing key: Remotion merges input props over the composition's defaults, and the fixture has music.
-  const props: ExplainerProps = { scenes: v.scenes, words: v.words, audio: v.audio, seed: seedOf(id), music: music ?? null, calm, drawn: drawnOf(id, v.scenes.length) };
+  const props: ExplainerProps = { scenes: v.scenes, words: v.words, audio: v.audio, seed: seedOf(id), music: music ?? null, calm, story: layout === "explained", drawn: drawnOf(id, v.scenes.length), sounds: calm ? playable() : {} };
+  if (layout === "explained" && existsSync(dir(id, "script.json"))) props.cast = castLooks(readJson<Script>(dir(id, "script.json")).cast);
+  // Blender Shorts: the picture is the Blender render; the scenes' own sounds come from their scene files.
+  if (layout === "blender") Object.assign(props, { story: true, drawn: [], blenderVideo: "blender.mp4", blenderSounds: bakeOf(id).sounds });
   if (layout !== "long") return props;
   // Long videos render 16:9, split screen, with the chapter titles beside the picture, and a new track each chapter:
   // the rotation continues from this video's track, each played from the top.
@@ -63,13 +68,15 @@ export const tracksFor = (activity: (l: string) => void, state: State) => {
   activity("checking the music folder");
   const calm = state.layout !== "mono";
   const run_ = (args: string[]) => run("uv", args);
-  return musicLibrary(run_, musicDirFor(state.layout), state.music ?? (calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC), calm ? "sound/music/calm" : "sound/music");
+  // Story Shorts rotate through story/ (STORY_MUSIC pins one); EXPLAINED_MUSIC names a calm track, so it never applies there.
+  const pick = isStory(state.layout) ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
+  return musicLibrary(run_, musicDirFor(state.layout), state.music ?? pick, relative(join(ROOT, "public"), musicDirFor(state.layout)));
 };
 
 // One still per scene at its midpoint; returns the file paths. Drawn scenes that crash are added to `failed`.
 // shortcut: a drawing that only throws at other frames isn't caught here; it falls back to the library picture there.
 // cut collects the DRAW_CUT probe (props.probe).
-export async function renderStills(serveUrl: string, props: ExplainerProps, outDir: string, activity: (l: string) => void = () => {}, failed = new Map<number, string>(), cut = new Map<number, string>()) {
+export async function renderStills(serveUrl: string, props: ExplainerProps, outDir: string, activity: (l: string) => void = () => {}, failed = new Map<number, string>(), cut = new Map<number, string>(), lib3d = new Map<string, string>(), blocked = new Map<number, string>()) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   // One browser for every still, 4 tabs at a time, instead of a fresh browser per still.
@@ -82,14 +89,27 @@ export async function renderStills(serveUrl: string, props: ExplainerProps, outD
       if (m) failed.set(Number(m[1]), m[2].slice(0, 300));
       const c = text.match(/DRAW_CUT (\d+) (.*)/);
       if (c) cut.set(Number(c[1]), c[2].slice(0, 400));
+      const l = text.match(/LIB3D_FAIL (\w+) (.*)/);
+      if (l) lib3d.set(l[1], l[2].slice(0, 300));
     };
     const queue = [...props.scenes.keys()];
     let done = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
         const s = props.scenes[i];
-        const frame = Math.round((((s.start ?? 0) + (s.end ?? 0)) / 2) * FPS);
-        await renderStill({ serveUrl, composition, inputProps: props, chromiumOptions, envVariables, puppeteerInstance, frame, output: files[i], imageFormat: "jpeg", jpegQuality: 80, scale: 0.5, onBrowserLog });
+        const [a, b] = [s.start ?? 0, s.end ?? 0];
+        // The camera must see the cast (Figure3D castCheck): checked on the still and early in the scene, since a story
+        // scene's first shot often lasts less than half of it.
+        for (const [k, at] of [[25, a + (b - a) * 0.25], [50, (a + b) / 2]] as const) {
+          const log = (l: { text: string }) => {
+            onBrowserLog(l);
+            const m = l.text.match(/DRAW_BLOCKED (.*)/);
+            if (m && !blocked.has(i)) blocked.set(i, `${k}% into the scene: ${m[1].slice(0, 400)}`);
+          };
+          const out = k === 50 ? files[i] : join(outDir, `.probe-${i}.jpeg`);
+          await renderStill({ serveUrl, composition, inputProps: props, chromiumOptions, envVariables, puppeteerInstance, frame: Math.round(at * FPS), output: out, imageFormat: "jpeg", jpegQuality: 80, scale: k === 50 ? 0.5 : 0.2, onBrowserLog: log });
+          if (k !== 50) rmSync(out, { force: true });
+        }
         activity(`still ${++done}/${props.scenes.length}`);
       }
     }));
@@ -143,7 +163,9 @@ const frameOf = (wide?: boolean) =>
     : { frame: "vertical 1080x1920", unsafe: "important content inside the unsafe areas (top 220px and bottom 380px are covered by platform UI)" };
 
 // shortcut: bundling and stills don't stop on cancel (they're short); Office discards their result.
-export const build: Job = async ({ state, note, activity, signal }) => {
+export const build: Job = async (ctx) => (ctx.state.layout === "blender" ? buildBlender(ctx) : buildRemotion(ctx));
+
+const buildRemotion: Job = async ({ state, note, activity, signal }) => {
   const serveUrl = await bundleFor(dir(state.id), activity, true);
   try {
     const tracks = await tracksFor(activity, state);
@@ -158,10 +180,17 @@ export const build: Job = async ({ state, note, activity, signal }) => {
       const props = propsOf(voiced, state.id, tracks, state.layout);
       // Stills use the video's real canvas: a long video's drawings are made for 16:9, and look broken squeezed into a vertical frame.
       const wideCut = new Map<number, string>();
-      const stills = await renderStills(serveUrl, props.wide ? { ...props, probe: true } : props, dir(state.id, "stills"), activity, failed, wideCut);
+      const blocked = new Map<number, string>();
+      const stills = await renderStills(serveUrl, props.wide ? { ...props, probe: true } : props, dir(state.id, "stills"), activity, failed, wideCut, undefined, blocked);
       const drawn = props.drawn!.flatMap((d, i) => (d ? [i + 1] : []));
       // Only crashed drawings are redrawn (with the error): the reviewer's style redraws cost too much for what they fixed.
       const redo = [...failed].map(([i, e]) => ({ i, note: `Your last drawing of this scene crashed: ${e}. Fix that.` }));
+      // The camera didn't see the cast (a wall in the way, a head out of frame): redrawn once with what was wrong.
+      for (const [i, e] of blocked) {
+        if (failed.has(i)) continue;
+        if (round === 1) redo.push({ i, note: `In your last drawing of this scene the camera didn't show the cast: ${e}. Put the camera on the open side of the set, with nothing solid between it and the faces, and every named character's head inside the frame for the whole shot.` });
+        fixed.push(`scene ${i + 1}: the camera couldn't see the cast, ${round === 1 ? "redrawn" : "left as is"}`);
+      }
       // Long videos: each drawing must fit the 16:9 frame and, laid out again, its vertical Short. Round 1 redraws one that
       // doesn't (crashed ones are already being redrawn); round 2 pans the Short across it, or reports a wide cut-off.
       if (props.wide) {
@@ -215,7 +244,9 @@ export const build: Job = async ({ state, note, activity, signal }) => {
       if (redo.length) undrawn.push(...(await drawScenes(state, voiced, redo, activity, signal)));
       if (round === 2) await renderStills(serveUrl, propsOf(voiced, state.id, tracks, state.layout), dir(state.id, "stills"), activity);
     }
-    const head = `Drew ${drawnCount()} of ${voiced.scenes.length} scenes for this video.${undrawn.length ? ` Drawing failed for ${undrawn.join("; ")} (those keep their earlier drawing or the library picture).` : ""}`;
+    // Sounds the drawings need that the library lacks: found as real recordings now (earshot listens), so the render has them.
+    const unsourced = await sourceSounds(readNeeds(state.id), activity, signal);
+    const head = `Drew ${drawnCount()} of ${voiced.scenes.length} scenes for this video.${undrawn.length ? ` Drawing failed for ${undrawn.join("; ")} (those keep their earlier drawing or the library picture).` : ""}${unsourced.length ? ` No real recording found for ${unsourced.length} sound(s), left silent: ${unsourced.join("; ").slice(0, 300)}.` : ""}`;
     return fixed.length ? `${head} Checked every frame and fixed ${fixed.length} issue(s): ${fixed.slice(0, 2).join("; ")}.` : `${head} Checked every frame, all good.`;
   } finally {
     dropBundle(serveUrl);
@@ -233,9 +264,16 @@ export const louder: RenderMediaOptions["ffmpegOverride"] = ({ type, args }) => 
 };
 
 export const render: Job = async ({ state, activity, signal }) => {
+  // Blender Shorts: render the picture first (three.js by default, Blender with BLENDER_FINAL=blender: the slow part),
+  // then mix it here with voice, music and captions.
+  let picture = "blender.mp4";
+  if (state.layout === "blender") {
+    if (process.env.BLENDER_FINAL === "blender") await renderBlender(state, activity, signal);
+    else picture = await renderThree(state.id, activity, signal);
+  }
   const serveUrl = await bundleFor(dir(state.id), activity, true);
   try {
-    const props = propsOf(readVoiced(state.id), state.id, await tracksFor(activity, state), state.layout);
+    const props = { ...propsOf(readVoiced(state.id), state.id, await tracksFor(activity, state), state.layout), ...(state.layout === "blender" ? { blenderVideo: picture } : {}) };
     const composition = await selectComposition({ serveUrl, id: "Explainer", inputProps: props, chromiumOptions });
     let last = -1;
     const { cancelSignal, cancel } = makeCancelSignal();
@@ -255,7 +293,7 @@ export const render: Job = async ({ state, activity, signal }) => {
       },
     });
     // CC BY music must be credited in the post's description (every chapter's track in a long video).
-    const credit = [...new Set([props.music, ...(props.chapterMusic ?? [])].flatMap((t) => (t?.credit ? [t.credit] : [])))].join("\n");
+    const credit = [...new Set([props.music, ...(props.chapterMusic ?? [])].flatMap((t) => (t?.credit ? [t.credit] : [])).concat(state.layout === "blender" ? bakeOf(state.id).credits : []))].join("\n");
     if (credit) writeFileSync(dir(state.id, "credits.txt"), `${credit}\n`);
     // The calm styles' YouTube description: chapter timestamps for a long video (they turn on chapters in YouTube's
     // player), the fact check's sources, the credits and the channel's disclaimer.
@@ -272,7 +310,28 @@ export const render: Job = async ({ state, activity, signal }) => {
     const desc = described
       ? ` The YouTube description (sources, credits and chapters for a long video) is in description.txt${existsSync(dir(state.id, "comment.txt")) ? ", the comment to pin in comment.txt" : ""}.${props.wide ? ` It ends on ${END_SCREEN} s for an end screen: add one in Studio (a video to watch next and subscribe) over the last ${END_SCREEN} s.` : ""}`
       : credit ? ` Put this in the description: ${credit}` : "";
-    return `Video rendered: ${(composition.durationInFrames / FPS).toFixed(1)}s, ${composition.width}x${composition.height}.${song}${desc}`;
+    // earshot listens to the result: do the drawings' real sounds land on their frames, and how loud is the mix.
+    let heard = "";
+    if (props.calm) {
+      try {
+        let cues: { mark?: number }[] = [];
+        const onBrowserLog = ({ text }: { text: string }) => {
+          const m = text.match(/^SOUND_CUES ([\s\S]*)/);
+          if (m) cues = JSON.parse(m[1]);
+        };
+        // renderStill renders the selected composition's props, so logCues goes in at selection.
+        const logged = await selectComposition({ serveUrl, id: "Explainer", inputProps: { ...props, logCues: true }, chromiumOptions });
+        await renderStill({ serveUrl, composition: logged, inputProps: { ...props, logCues: true }, chromiumOptions, envVariables, frame: 0, output: dir(state.id, "sound-cues.jpeg"), onBrowserLog });
+        rmSync(dir(state.id, "sound-cues.jpeg"), { force: true });
+        activity("earshot is listening to the video");
+        const said = await earshotCheck(dir(state.id, "out.mp4"), cues.flatMap((c) => (c.mark === undefined ? [] : [c.mark])), dir(state.id), signal);
+        if (said) heard = ` earshot heard: ${said.slice(0, 400)} (details in sound-check.json).`;
+      } catch (e) {
+        if (signal.aborted) throw e;
+        heard = ` The earshot sound check didn't run (${(e as Error).message.slice(0, 120)}).`;
+      }
+    }
+    return `Video rendered: ${(composition.durationInFrames / FPS).toFixed(1)}s, ${composition.width}x${composition.height}.${song}${desc}${heard}`;
   } finally {
     dropBundle(serveUrl);
   }
@@ -296,6 +355,7 @@ export function chapterShort(v: ExplainerProps, k: number, endCard = "Full video
     seed: v.seed,
     calm: v.calm,
     drawn: v.drawn?.slice(a, b),
+    sounds: v.sounds,
     endCard,
     tallAs: v.drawn?.slice(a, b).map(tallAsOf),
   };
@@ -320,7 +380,7 @@ export function videoDescription(title: string, chapters: string[], fc: FactChec
     title,
     ...(chapters.length ? ["", "Chapters", ...chapters] : []),
     ...(sources.length ? ["", "Sources", ...sources] : []),
-    ...(credit ? ["", "Music", credit] : []),
+    ...(credit ? ["", "Credits", credit] : []), // the music's and the 3D models' (CC BY)
     ...(disclaimer ? ["", "For educational purposes only. Not financial advice."] : []),
   ].join("\n") + "\n";
 }
@@ -417,7 +477,8 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
     mkdirSync(out, { recursive: true });
     const lines = video.scenes.map((s) => s.narration ?? "");
     activity("drawing the thumbnail");
-    const drawn = (await drawCover(state, "video", title, lines, !!video.wide, signal)) ?? undefined;
+    // Blender Shorts' covers are frames of their own render (with the title), not a three.js drawing.
+    const drawn = state.layout === "blender" ? undefined : ((await drawCover(state, "video", title, lines, !!video.wide, signal)) ?? undefined);
     const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps: { video, title, cover: drawn }, chromiumOptions });
     // renderStill hands the component composition.props, not inputProps: each cover/title needs its own props here,
     // or every thumbnail renders the first one. Size depends only on `video`, so the rest of the composition holds.
@@ -429,7 +490,7 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
       try {
         await renderStill({ serveUrl, composition: withProps({ video, title: t, cover: c }), chromiumOptions, envVariables, frame: 0, output: dir(state.id, small), imageFormat: "jpeg", jpegQuality: 90, scale: 360 / composition.width });
         activity(`checking ${name === "video" ? "the thumbnail" : name} at phone size`);
-        const check = await runClaude({ model: SONNET, prompt: fill("cover-check", { file: small, title: t, px: "360" }), schema: CoverCheck, tools: ["Read"], cwd: dir(state.id), signal });
+        const check = await runClaude({ model: SONNET, prompt: fill("cover-check", { file: small, title: t, px: "360", colour: video.story ? "- anything besides the characters and the one hero object is in colour (the background, rays and words must be black, white and greys)." : "- there is any colour: it must be black, white and greys only." }), schema: CoverCheck, tools: ["Read"], cwd: dir(state.id), signal });
         if (check.ok) return c;
         activity(`redrawing: ${check.note.slice(0, 60)}`);
         return (await drawCover(state, name, t, lines, !!video.wide, signal, others, `At phone size (360 px wide) your last cover didn't read: ${check.note}`)) ?? c;

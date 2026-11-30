@@ -10,7 +10,7 @@ const roleOf = (s: Step) => sim.bots.get(s)?.role ?? s;
 
 function status(p: State): { text: string; kind: "you" | "work" | "fail" | "done" | "queue" } {
   if (p.approved) return { text: "Done, ready to post", kind: "done" };
-  if (p.gate) return { text: p.gate === "script" ? "Script waiting for you" : "Video waiting for you", kind: "you" };
+  if (p.gate) return { text: p.gate === "script" ? "Script waiting for you" : p.gate === "preview" ? "Preview waiting for you" : "Video waiting for you", kind: "you" };
   const failed = STEPS.find((s) => p.steps[s] === "failed");
   if (failed) return { text: `${nameOf(failed)} stopped`, kind: "fail" };
   const working = STEPS.find((s) => p.steps[s] === "working");

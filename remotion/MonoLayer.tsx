@@ -3,7 +3,7 @@ import { Audio } from "@remotion/media";
 import { useContext, useMemo } from "react";
 import type { Scene, Word } from "../server/schemas.ts";
 import { Canvas, FPS, SAFE, font } from "./theme.ts";
-import { ENERGY_DB, XFADE, cameraFor, censor, dropAt, focusFor, hitTimes, mirrorFor, shotAt, musicGains, musicPieces, musicSegments, musicWave, pulseAt, sfxCues, transitionFor, type Segment, type Track } from "./mono.ts";
+import { ENERGY_DB, XFADE, cameraFor, censor, dropAt, focusFor, hitTimes, mirrorFor, shotAt, musicGains, musicPieces, musicSegments, musicWave, pulseAt, sfxCues, transitionFor, type LibEntry, type SceneSound, type Segment, type Track } from "./mono.ts";
 import { Mirror, Pin } from "./components/Mono.tsx";
 import { FilmLook, FxLayer } from "./MonoFx.tsx";
 
@@ -15,7 +15,7 @@ const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9$%]/g, "");
 // Per scene: a camera move across its whole length, an entrance, and a zoom-through into the next cut.
 // The focus moves (focus, reveal, track, swing, punch, dutch; mono.ts shotAt) frame the scene's key detail, smear in the
 // direction they move (a directional blur from the camera's speed), and dim everything around the detail.
-export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, children }: { i: number; s: Scene; dur: number; seed?: number; hit?: number; calm?: boolean; children: React.ReactNode }) {
+export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, story = false, children }: { i: number; s: Scene; dur: number; seed?: number; hit?: number; calm?: boolean; story?: boolean; children: React.ReactNode }) {
   const f = useCurrentFrame();
   const { W, H } = useContext(Canvas);
   // On the wide canvas the moves travel further, so they read on a big screen; library focus points are vertical-only.
@@ -45,7 +45,7 @@ export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, children }: 
   // motivation style's fast moves get it: on a calm video's slow, steady moves it just smeared the whole scene soft.
   const [vx, vy] = shot && prev && !calm ? [(shot.cx - prev.cx) * shot.z, (shot.cy - prev.cy) * shot.z] : [0, 0];
   const vz = shot && prev && !calm ? Math.abs(shot.z - prev.z) * 900 : 0;
-  const tr = transitionFor(i, s, seed, calm);
+  const tr = transitionFor(i, s, seed, calm, story);
   const e = interpolate(f, [0, tr === "fade" ? 14 : 7], [0, 1], {
     ...clamp,
     easing: Easing.out(Easing.cubic),
@@ -170,17 +170,19 @@ export function MonoMotion({ scenes, words, music, seed = 0, calm = false, child
 }
 
 // Three words at a time, each slamming in as it's spoken; the scene's hit word is inverted.
-export function MonoCaptions({ words, scenes, music, calm = false }: { words: Word[]; scenes: Scene[]; music?: Track; calm?: boolean }) {
+// story: 1–2 words at a time over the middle of the picture, smaller and outlined (the story Shorts' look).
+export function MonoCaptions({ words, scenes, music, calm = false, story = false }: { words: Word[]; scenes: Scene[]; music?: Track; calm?: boolean; story?: boolean }) {
   const now = useCurrentFrame() / FPS;
+  const hgt = useContext(Canvas).H;
   const groups = useMemo(() => {
     const out: Word[][] = [];
     for (const w of words) {
       const g = out.at(-1);
-      if (!g || g.length >= 3 || g[0].scene !== w.scene || /[.!?,:;]$/.test(g.at(-1)!.word)) out.push([w]);
+      if (!g || g.length >= (story ? 2 : 3) || g[0].scene !== w.scene || /[.!?,:;]$/.test(g.at(-1)!.word)) out.push([w]);
       else g.push(w);
     }
     return out;
-  }, [words]);
+  }, [words, story]);
   const drop = useMemo(() => dropAt(scenes), [scenes]);
   const g = groups.find((x, i) => now >= x[0].start - 0.03 && now < (groups[i + 1]?.[0].start ?? x.at(-1)!.end + 0.4));
   const scene = g && scenes[g[0].scene];
@@ -195,7 +197,7 @@ export function MonoCaptions({ words, scenes, music, calm = false }: { words: Wo
         position: "absolute",
         left: SAFE.side - 30,
         right: SAFE.side - 30,
-        top: SAFE.top + 10,
+        top: story ? hgt * 0.6 : SAFE.top + 10,
         height: 250,
         display: "flex",
         alignItems: "center",
@@ -217,13 +219,15 @@ export function MonoCaptions({ words, scenes, music, calm = false }: { words: Wo
           <span
             key={i}
             style={{
-              font: `400 ${Math.round((on ? 124 : 112) * fit)}px/1.05 ${font.impact}`,
+              font: `400 ${Math.round((on ? 124 : 112) * fit * (story ? 0.8 : 1))}px/1.05 ${font.impact}`,
               color: on ? "#000" : "#fff",
               background: on ? "#fff" : undefined,
               padding: on ? "0 14px" : undefined,
               opacity: Math.min(1, k * 2),
               transform: `scale(${1.7 - 0.7 * k}) rotate(${tilt * (1 - k)}deg)`,
               textShadow: on ? undefined : "0 0 24px rgba(255,255,255,0.3), 0 6px 0 rgba(0,0,0,0.85)",
+              WebkitTextStroke: story && !on ? "6px #000" : undefined,
+              paintOrder: "stroke fill",
               boxShadow: on ? "0 0 40px rgba(255,255,255,0.6)" : undefined,
             }}
           >
@@ -256,9 +260,13 @@ function MonoMusic({ segments, volume }: { segments: Segment[]; volume: (videoFr
 }
 
 // Music plus every cue. Without a track (MONO_MUSIC=off) only the effects play, so a sound can be added inside TikTok.
-export function MonoSound({ track, tracks = [], scenes, words, end, seed = 0, calm = false }: { track?: Track; tracks?: Track[]; scenes: Scene[]; words: Word[]; end: number; seed?: number; calm?: boolean }) {
+export function MonoSound({ track, tracks = [], scenes, words, end, seed = 0, calm = false, drawn = [], lib = {}, logCues = false }: { track?: Track; tracks?: Track[]; scenes: Scene[]; words: Word[]; end: number; seed?: number; calm?: boolean; drawn?: (SceneSound[] | null)[]; lib?: Record<string, LibEntry>; logCues?: boolean }) {
   const drop = useMemo(() => dropAt(scenes), [scenes]);
-  const cues = useMemo(() => sfxCues(scenes, words, seed, calm), [scenes, words, seed, calm]);
+  const cues = useMemo(() => {
+    const c = sfxCues(scenes, words, seed, calm, drawn, lib);
+    if (logCues) console.error(`SOUND_CUES ${JSON.stringify(c)}`); // console.error: the renderer forwards it, like DRAW_FAIL
+    return c;
+  }, [scenes, words, seed, calm, drawn, lib, logCues]);
   const total = Math.round(end * FPS);
   // Seconds from t to the nearest spoken word (0 while speaking).
   const gap = (t: number) => {

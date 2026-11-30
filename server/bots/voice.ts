@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Job } from "../office.ts";
-import { ROOT, dir, readJson, writeJson } from "../project.ts";
+import { ROOT, dir, isStory, readJson, writeJson, type Layout } from "../project.ts";
 import type { Scenes, Word } from "../schemas.ts";
 
 // What the Explainer composition plays: one or more audio files placed on the timeline.
@@ -35,42 +35,75 @@ async function local(id: string, args: string[], activity: (l: string) => void, 
   };
 }
 
-// One ElevenLabs request per scene; each clip is placed at its scene's start time.
-async function elevenlabs(id: string, scenes: Scenes["scenes"], mono: boolean, activity: (l: string) => void, signal: AbortSignal) {
+// v4 reads a story at ~3.2 words/s; RicksClips-like pace is ~3.5.
+const STORY_TEMPO = 1.1;
+export const untagged = (t: string) => t.replace(/\[[^\]]*\]/g, " ");
+
+// One ElevenLabs request per scene; each clip is placed at its scene's start time. Story Shorts (explained) are one take
+// instead: 27 cold lines stitched with gaps sounded robotic, a stop every few words; scenes are cut from its word times.
+export async function elevenlabs(id: string, scenes: Scenes["scenes"], layout: string, activity: (l: string) => void, signal: AbortSignal) {
+  const mono = layout === "mono";
+  // Explained Shorts are told as stories: a storyteller's range, between Motivation's performance and Long's steady read.
+  const feel = mono ? { stability: 0.3, similarity_boost: 0.8, style: 0.7 } : isStory(layout as Layout) ? { stability: 0.35, similarity_boost: 0.75, style: 0.5 } : { stability: 0.45, similarity_boost: 0.75, style: 0.25 };
   const key = process.env.ELEVENLABS_API_KEY;
-  const voice = (mono && process.env.ELEVENLABS_VOICE_ID_MONO) || process.env.ELEVENLABS_VOICE_ID;
+  // Story Shorts (explained) can have their own storyteller voice; built and long keep the main one.
+  const voice = (mono && process.env.ELEVENLABS_VOICE_ID_MONO) || (isStory(layout as Layout) && process.env.ELEVENLABS_VOICE_ID_STORY) || process.env.ELEVENLABS_VOICE_ID;
   if (!key || !voice) throw new Error("VID_VOICE=elevenlabs needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID in .env");
   const audio: AudioClip[] = [];
   const words: Word[] = [];
   const timings: Timing[] = [];
+  const story = isStory(layout as Layout);
+  const takes = story ? [scenes] : scenes.map((s) => [s]);
   let t = 0;
-  for (const [i, s] of scenes.entries()) {
-    activity(`speaking scene ${i + 1}/${scenes.length}`);
+  let first = 0; // index of the take's first scene
+  for (const [k, take] of takes.entries()) {
+    activity(takes.length > 1 ? `speaking scene ${k + 1}/${takes.length}` : "speaking the story in one take");
+    const speed = Math.min(1.2, take.reduce((x, s) => x + s.speed, 0) / take.length); // ElevenLabs allows 0.7–1.2
     const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}/with-timestamps`, {
       method: "POST",
       signal,
       headers: { "xi-api-key": key, "content-type": "application/json" },
-      // Motivation wants a performance, not a reading: low stability + high style exaggerate the delivery. Explained stays
-      // steadier but below the 0.5 default stability, with a little style, so it varies instead of droning.
+      // Lower stability + higher style = more acted (see `feel`); every layout stays below the 0.5 default so none drones.
       // previous_text/next_text: each scene is read as part of the script, not as a cold one-liner (not billed).
-      body: JSON.stringify({ text: s.narration, previous_text: scenes[i - 1]?.narration, next_text: scenes[i + 1]?.narration, model_id: "eleven_multilingual_v2", voice_settings: mono ? { speed: s.speed, stability: 0.3, similarity_boost: 0.8, style: 0.7, use_speaker_boost: true } : { speed: s.speed, stability: 0.45, similarity_boost: 0.75, style: 0.25, use_speaker_boost: true } }),
+      // Story Shorts use eleven_v4, which performs the script's [excited] / [shouting] / [laughs] tags; stability 0 is the
+      // most acted. v2 read the same story flat. v4 has no speed setting: the take is sped up afterwards (STORY_TEMPO).
+      body: JSON.stringify(story
+        ? { text: take.map((s) => s.narration).join(" "), model_id: "eleven_v4", voice_settings: { stability: 0, similarity_boost: 0.75 } }
+        : { text: take.map((s) => s.narration).join(" "), previous_text: scenes[first - 1]?.narration, next_text: scenes[first + take.length]?.narration, model_id: "eleven_multilingual_v2", voice_settings: { speed, ...feel, use_speaker_boost: true } }),
     });
     if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const j = (await res.json()) as { audio_base64: string; alignment: { characters: string[]; character_start_times_seconds: number[]; character_end_times_seconds: number[] } };
-    const src = `audio/scene-${String(i).padStart(2, "0")}.mp3`;
+    const src = `audio/scene-${String(first).padStart(2, "0")}.mp3`;
     writeFileSync(dir(id, src), Buffer.from(j.audio_base64, "base64"));
+    // Pitch-kept speed-up (atempo); every timestamp shrinks by the same factor.
+    const slow = story ? 1 / STORY_TEMPO : 1;
+    if (story) {
+      renameSync(dir(id, src), dir(id, `${src}.raw.mp3`));
+      execFileSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", dir(id, `${src}.raw.mp3`), "-filter:a", `atempo=${STORY_TEMPO}`, dir(id, src)], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
+    }
+    // The scene each spoken word belongs to: the take's words in order, counted off scene by scene.
+    // [tags] are performed, not said: they're no words, so captions and scene timing skip them.
+    const owner = take.flatMap((s, g) => untagged(s.narration).split(/\s+/).filter(Boolean).map(() => first + g));
     const a = j.alignment;
+    const from = words.length;
     let cur: Word | null = null;
-    a.characters.forEach((ch, k) => {
+    let tag = false;
+    a.characters.forEach((ch, c) => {
+      if (ch === "[" || tag) return void ((tag = ch !== "]"), (cur = null));
       if (/\s/.test(ch)) return void (cur = null);
-      if (!cur) words.push((cur = { word: "", start: t + a.character_start_times_seconds[k], end: 0, scene: i }));
+      if (!cur) words.push((cur = { word: "", start: t + a.character_start_times_seconds[c] * slow, end: 0, scene: owner[words.length - from] ?? first + take.length - 1 }));
       cur.word += ch;
-      cur.end = t + a.character_end_times_seconds[k];
+      cur.end = t + a.character_end_times_seconds[c] * slow;
     });
     audio.push({ src, start: t });
-    const end = t + (a.character_end_times_seconds.at(-1) ?? 0) + 0.15 + s.pause_after;
-    timings.push({ start: t, end });
+    const end = t + (a.character_end_times_seconds.at(-1) ?? 0) * slow + 0.15 + take.at(-1)!.pause_after;
+    // Within a take a scene runs from its first word (a breath early) to the next scene's; the take's pauses are the voice's own.
+    take.forEach((_, g) => {
+      const at = (i: number) => words.find((w) => w.scene === i)?.start;
+      timings.push({ start: g ? Math.max(timings.at(-1)!.start, (at(first + g) ?? t) - 0.04) : t, end: g < take.length - 1 ? Math.max(t, (at(first + g + 1) ?? end) - 0.04) : end });
+    });
     t = end;
+    first += take.length;
   }
   writeJson(dir(id, "audio", "words.json"), words);
   return { audio, words, timings };
@@ -196,7 +229,7 @@ export const voice: Job = async ({ state, activity, signal }) => {
   const io = [dir(state.id, "scenes.json"), dir(state.id, "audio")];
   const extra = hype ? ["rage"] : [];
   let r;
-  if (engine === "elevenlabs") r = await elevenlabs(state.id, data.scenes, hype, activity, signal);
+  if (engine === "elevenlabs") r = await elevenlabs(state.id, data.scenes, state.layout, activity, signal);
   else if (engine === "inworld") r = await inworld(state.id, data.scenes, hype, activity, signal);
   else r = await local(state.id, ["run", "--project", "voice", "python", "voice/kokoro_tts.py", ...io, kVoice, ...extra], activity, signal);
   if (r.timings.length !== data.scenes.length) throw new Error("voice timings don't match the scene count");

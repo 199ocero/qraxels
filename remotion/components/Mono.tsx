@@ -3,8 +3,8 @@ import { Easing, interpolate, useCurrentFrame } from "remotion";
 import { Canvas, font, stage, W, H, type Theme } from "../theme.ts";
 import { useIn, type VisualProps } from "./common.tsx";
 import { saidAt, tickAt } from "../mono.ts";
-import { Group } from "three";
-import { figure3d, rig } from "./Figure3D.tsx";
+import { Color, Group } from "three";
+import { figure3d, rig, rimLight, type Hat, type Look, type Mood, type Outfit } from "./Figure3D.tsx";
 
 // Motivation style: glowing monochrome stick figures, always moving.
 
@@ -105,8 +105,8 @@ function joints(pose: Pose, front: boolean, headDown: number, hands?: [Pt, Pt]) 
 // A figure with its hip at (x, y), or standing on `ground` (its lowest foot touches it; `air` lifts it).
 // `hands` (local units, hip at 0,0) overrides the arm angles via IK; `trail` draws fading earlier poses as a motion smear.
 // Three views: side (default, facing +x; flip faces -x), `front` (facing the camera), `back` (walking away from it).
-export function Figure({ x, y = 0, ground, air = 0, s = 1, pose, hands, front = false, back: away = false, flip = false, color = "#ececec", headDown = 0, glow = true, trail = [] }: {
-  x: number; y?: number; ground?: number; air?: number; s?: number; pose: Pose; hands?: [Pt, Pt]; front?: boolean; back?: boolean; flip?: boolean; color?: string; headDown?: number; glow?: boolean; trail?: Pose[];
+export function Figure({ x, y = 0, ground, air = 0, s = 1, pose, hands, front = false, back: away = false, flip = false, color = "#ececec", headDown = 0, glow = true, trail = [], hat, mood, talk = 0, outfit, accent, pants, shoes }: {
+  x: number; y?: number; ground?: number; air?: number; s?: number; pose: Pose; hands?: [Pt, Pt]; front?: boolean; back?: boolean; flip?: boolean; color?: string; headDown?: number; glow?: boolean; trail?: Pose[]; hat?: Hat; mood?: Mood; talk?: number; outfit?: Outfit; accent?: string; pants?: string; shoes?: string;
 }) {
   const facing = front || away; // front and back share the symmetric (shoulders-wide) skeleton
   const j = joints(pose, facing, headDown, hands);
@@ -124,7 +124,7 @@ export function Figure({ x, y = 0, ground, air = 0, s = 1, pose, hands, front = 
   const len = Math.hypot(j.sh[0], j.sh[1]) || 1;
   // The body is the 3D rig (remotion/components/Figure3D.tsx), same skeleton and placement; FIGURE_3D=0 in the render
   // env (server/bots/remotion.ts envVariables) brings back the flat SVG drawing below.
-  const img = process.env.FIGURE_3D !== "0" ? figure3d(j, trail.map((tp) => joints(tp, facing, headDown, hands)), front ? "front" : away ? "back" : "side", color, back, s, !!hands) : null;
+  const img = process.env.FIGURE_3D !== "0" ? figure3d(j, trail.map((tp) => joints(tp, facing, headDown, hands)), front ? "front" : away ? "back" : "side", color, back, s, !!hands, hat, mood, talk, outfit, accent, look(pants, shoes)) : null; // shortcut: the flat SVG fallback has no hats, add them if FIGURE_3D=0 comes back
   return (
     <>
       {ground !== undefined && <ellipse cx={x} cy={ground + 6} rx={70 * s} ry={11 * s} fill="#fff" opacity={0.12 * Math.max(0, 1 - air / 80)} />}
@@ -160,13 +160,20 @@ export function Figure({ x, y = 0, ground, air = 0, s = 1, pose, hands, front = 
   );
 }
 
+// Trousers and sneakers for the story Shorts' toy figure; undefined (not an empty object) keeps figure3d's cache key stable.
+const look = (pants?: string, shoes?: string): Look | undefined => (pants || shoes ? { pants, shoes } : undefined);
+
 // The character as a three.js object for a <Three> scene: feet on y = 0, facing +x, about 480 units tall at scale 1.
 // Pose it like Figure; place, turn (rotation.y) and scale it like any object. Walking without sliding: move it
 // walkRate(amp) * scale per unit of phase, along the way it faces.
-export function hooded({ pose = STAND, headDown = 0, hands, color = "#ececec" }: { pose?: Pose; headDown?: number; hands?: [Pt, Pt]; color?: string } = {}) {
+// `rim`: a glowing outline so it pops off the world (rimLight); story Shorts use it on every named character.
+export function hooded({ pose = STAND, headDown = 0, hands, color = "#ececec", hat, mood, talk = 0, outfit, accent, pants, shoes, rim = false }: { pose?: Pose; headDown?: number; hands?: [Pt, Pt]; color?: string; hat?: Hat; mood?: Mood; talk?: number; outfit?: Outfit; accent?: string; pants?: string; shoes?: string; rim?: boolean } = {}) {
   const j = joints(pose, false, headDown, hands);
   const lowest = Math.max(j.legL[2][1], j.legL[3][1], j.legR[2][1], j.legR[3][1]) + LIMB / 2;
-  const body = rig(j, "side", color, color === "#ececec" ? "#a9a9a9" : color);
+  // The far limbs a shade darker, so a coloured figure still shows its depth.
+  const far = color === "#ececec" ? "#a9a9a9" : `#${new Color(color).multiplyScalar(0.72).getHexString()}`;
+  const body = rig(j, "side", color, far, 1, false, false, hat, mood, talk, outfit, accent, look(pants, shoes));
+  if (rim) rimLight(body, color);
   body.position.y = lowest;
   const g = new Group();
   g.add(body);

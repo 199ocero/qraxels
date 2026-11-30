@@ -70,11 +70,11 @@ export function FilmLook({ seed }: { seed: number }) {
 }
 
 // A monochrome light leak washes over the drop and over the outro.
-export function LightLeaks({ drop, end, seed }: { drop: number; end: number; seed: number }) {
+export function LightLeaks({ drop, end, seed, outro = OUTRO }: { drop: number; end: number; seed: number; outro?: number }) {
   const f = useCurrentFrame();
   const { W, H } = useContext(Canvas);
   const leak = (at: number, dur: number) => interpolate(f, [at * FPS, (at + dur) * FPS], [0, 1], clamp);
-  const [a, b] = [leak(drop - 0.1, 1.4), leak(end - OUTRO, OUTRO - 0.5)];
+  const [a, b] = [leak(drop - 0.1, 1.4), outro >= 1 ? leak(end - outro, outro - 0.5) : 0];
   const p = a > 0 && a < 1 ? a : b > 0 && b < 1 ? b : 0;
   if (!p) return null;
   return <Solid width={W} height={H} style={{ position: "absolute", mixBlendMode: "screen", opacity: 0.35 }} effects={[lightLeak({ progress: p, seed: seed % 97 }), grayscale({ amount: 1 })]} />;

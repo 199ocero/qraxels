@@ -72,7 +72,9 @@ export const TRACKS: Track[] = [
 // Seconds the last scene holds after its narration while the picture fades and the music rings out, so videos end
 // instead of stopping. Everything that needs the video's length uses videoEnd.
 export const OUTRO = 3;
-export const videoEnd = (scenes: { end?: number }[]) => (scenes.at(-1)?.end ?? 5) + OUTRO;
+// Story Shorts cut off on the payoff's last word (no held ending), so the Short loops straight back into its hook.
+export const outroOf = (story?: boolean) => (story ? 0.15 : OUTRO);
+export const videoEnd = (scenes: { end?: number }[], story?: boolean) => (scenes.at(-1)?.end ?? 5) + outroOf(story);
 // Long videos end on this many seconds for YouTube's end-screen elements (Studio allows the last 5–20 s).
 export const END_SCREEN = 15;
 
@@ -254,7 +256,8 @@ export function hitTimes(scenes: SceneLike[], words: WordLike[]): number[] {
   return [...new Set(out)].sort((a, b) => a - b);
 }
 
-export type Cue = { src: string; at: number; volume: number; dur?: number };
+// mark: the moment a drawing put the sound on (seconds), for the earshot sync check after a render.
+export type Cue = { src: string; at: number; volume: number; dur?: number; mark?: number };
 // Places a take so its peak lands at time t.
 const hit = (src: string, t: number, volume: number): Cue => ({ src, at: Math.max(0, t - (PEAK[src] ?? 0)), volume });
 const every = (src: string, from: number, to: number, step: number, volume: number) => {
@@ -581,13 +584,25 @@ export const BEATS: Record<string, Beat[]> = {
 // important one wins (0 = the drop … 5 = a whoosh). Hit words and most cuts stay silent: the picture already hits there.
 const ACCENT_GAP = 2.5;
 
-export function sfxCues(scenes: SceneLike[], words: WordLike[] = [], seed = 0, calm = false): Cue[] {
+// A drawn scene's own sounds (remotion/drawn.tsx soundsOf) and the real-recording library they name (server/sounds.ts).
+export type SceneSound = { id: string; f?: number; vol?: number; dur?: number };
+export type LibEntry = { src: string; kind: "bed" | "spot"; peak: number };
+// Relative to the levels the library files are written at (beds -30, spots -20 LUFS): a place's ambience sits ~7 dB
+// under the music bed and well under the voice; a spot sound reads clearly in the pauses without covering words.
+const BED_VOL = 0.8;
+const SPOT_VOL = 0.7;
+
+export function sfxCues(scenes: SceneLike[], words: WordLike[] = [], seed = 0, calm = false, drawn: (SceneSound[] | null)[] = [], lib: Record<string, LibEntry> = {}): Cue[] {
   const accents: { cue: Cue; rank: number; t: number }[] = [];
+  const beds: { id: string; from: number; to: number; vol: number }[] = [];
   const quiet: Cue[] = []; // beds and on-screen contact sounds: low, always kept
   const accent = (rank: number, src: string, t: number, volume: number) => accents.push({ cue: hit(src, t, volume), rank, t });
   const drop = dropAt(scenes);
   const end = scenes.at(-1)?.end ?? Infinity;
-  scenes.forEach((s, i) => {
+  scenes.forEach((scene, i) => {
+    const own = drawn[i];
+    // A drawn scene shows its drawing, not the library picture: none of that picture's sounds, only the label stamp's pop.
+    const s: SceneLike = own ? { ...scene, component: "Drawn", props: { label: (scene.props as { label?: string } | undefined)?.label } } : scene;
     const [na, nq] = [accents.length, quiet.length];
     const at = s.start ?? 0;
     const dur = Math.max(0.5, (s.end ?? at + 3) - at);
@@ -649,11 +664,31 @@ export function sfxCues(scenes: SceneLike[], words: WordLike[] = [], seed = 0, c
     if (s.component === "Dominoes") for (let k = 0; k < 8; k++) quiet.push(hit(SFX.land, at + (tickAt(k, 8, dur * 30) + 6) / 30, 0.12 + k * 0.03)); // each one lands, louder as they grow
     if (s.component === "Chains") quiet.push(hit(SFX.punch, big(0.45), 0.35));
     if (s.component === "Car") quiet.push(...every(SFX.whoosh, at + 0.5, at + dur, 1, 0.1)); // street lights passing
+    // The drawing's own sounds: its place's ambience across the scene, spot sounds with their peak on their frame.
+    for (const c of own ?? []) {
+      const e = lib[c.id];
+      if (!e) continue; // not in the library (yet): silent rather than a wrong sound
+      const vol = Math.max(0, Math.min(1.5, c.vol ?? 1));
+      if (e.kind === "bed" && c.f === undefined) beds.push({ id: c.id, from: at, to: i === scenes.length - 1 ? at + dur + OUTRO - 0.5 : at + dur, vol: BED_VOL * vol });
+      else if (e.kind === "bed") quiet.push({ src: e.src, at: at + c.f! * FRAME, volume: BED_VOL * vol, dur: Math.max(0.7, (c.dur ?? dur / FRAME - c.f!) * FRAME) });
+      else quiet.push({ src: e.src, at: Math.max(0, at + c.f! * FRAME - e.peak), volume: SPOT_VOL * vol, mark: at + c.f! * FRAME });
+    }
     // A scene's sounds follow its line's energy like the voice does, so a quiet line isn't buried under its own effects.
     const eg = 10 ** ((ENERGY_DB[s.energy ?? "high"] ?? 0) / 20);
     for (const a of accents.slice(na)) a.cue.volume *= eg;
     for (const q of quiet.slice(nq)) q.volume *= eg;
   });
+  // A place's ambience runs on unbroken across consecutive scenes there, and overlaps the next place's by 0.6 s.
+  const runs: typeof beds = [];
+  for (const b of beds) {
+    const r = runs.at(-1);
+    if (r && r.id === b.id && Math.abs(r.to - b.from) < 0.05) r.to = b.to;
+    else runs.push({ ...b });
+  }
+  for (const r of runs) {
+    const t0 = Math.max(0, r.from - 0.3);
+    quiet.push({ src: lib[r.id].src, at: t0, volume: r.vol, dur: r.to + 0.3 - t0 });
+  }
   const kept: typeof accents = [];
   for (const a of [...accents].sort((x, y) => x.rank - y.rank || x.t - y.t)) {
     // Sounds of the same moment (the drop's riser + sub) stack; different moments need room.
@@ -677,7 +712,8 @@ export const cameraFor = (i: number, s: SceneLike, seed = 0, calm = false): Came
 // zoom/whip/glitch are CSS moves in MonoFrame; dissolve/blinds/burn are WebGL effects in MonoFx's FxLayer.
 const TRANSITIONS = ["zoom", "whip", "glitch", "dissolve", "blinds", "burn"] as const;
 // calm (explainers): every scene fades in, no flashes.
-export const transitionFor = (i: number, s: SceneLike, seed = 0, calm = false) => (calm ? "fade" : s.purpose === "payoff" || i === 0 ? "flash" : TRANSITIONS[pick(TRANSITIONS.length, seed + 7, i)]);
+// Story Shorts whip from shot to shot like a camera flying through one world (the motion blur is MonoFrame's).
+export const transitionFor = (i: number, s: SceneLike, seed = 0, calm = false, story = false) => (story && i > 0 ? "whip" : calm ? "fade" : s.purpose === "payoff" || i === 0 ? "flash" : TRANSITIONS[pick(TRANSITIONS.length, seed + 7, i)]);
 // Scenes whose text overlays are centered (or absent), so their drawing can be mirrored without breaking a label.
 // (Anything with text drawn in SVG, like the clock's numerals or the jar's label, would read backwards: not listed.)
 const MIRRORABLE = new Set(["Crowd", "Fall", "Boxing", "Grind", "Lift", "PullUp", "BigWord", "Cash", "Phone", "Door", "Bricks", "Rush", "Hourglass", "Rocket", "Tree", "Wheel", "Chains", "Traffic", "Dominoes", "Ladder", "Bridge", "Storm", "Mirror", "Bulb", "Boulder", "Wallet", "Lock", "Puzzle", "Train"]);

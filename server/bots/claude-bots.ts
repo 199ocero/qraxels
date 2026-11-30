@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Job } from "../office.ts";
-import { ROOT, dir, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
-import { EXPLAINED_SECTIONS, ExplainedScript, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
+import { ROOT, dir, isStory, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
+import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, STORY_SECTIONS, ExplainedScript, StoryScript, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { rand, seedOf } from "../../remotion/mono.ts";
 
@@ -65,13 +65,13 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const n = pastMono(state, "state.json").length;
   const angle = state.layout === "built" ? BUILT_ANGLES[n % BUILT_ANGLES.length] : ANGLES[n % ANGLES.length];
   // Long videos are paced by their chapters instead of one section wave.
-  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : [ExplainedScript, EXPLAINED_SECTIONS];
-  const research = state.layout === "explained" || state.layout === "long" ? await researched(state, activity, signal) : "";
+  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
+  const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
   const write = (fix?: string) =>
     runClaude({
       model: OPUS,
       prompt: fill("script", { topic: state.topic, avoid, angle, research }, [note, fix].filter(Boolean).join("\n\n") || undefined, ...variantsOf(state)),
-      schema: schema.superRefine((x, ctx) => {
+      schema: (schema as typeof Script).superRefine((x, ctx) => {
         const copied = [...runs(x.beats.map((b) => b.narration).join(" "))].filter((k) => used.has(k));
         if (copied.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these phrases repeat earlier videos; rewrite those lines with new words: ${copied.map((c) => `"${c}"`).join(", ")}` });
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
@@ -222,23 +222,20 @@ export function componentsFor(md: string, layout: string): string {
 
 const normShot = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-// Drawings are the costly part of a video (one Opus call each), so at most this share of a plan's scenes is drawn.
-export const DRAWN_SHARE = 1 / 3;
-
-// The calm styles show a library picture only once per video and draw the rest from its shot, so no scene is the same
-// stock picture with a new label. The last video's pictures are only a preference (in the prompt), never a hard
-// check, so a narrow topic can't fail planning by running out of fresh pictures.
-// `share`: the most of these scenes that may be drawn (1 = no cap).
-export function calmIssues(scenes: { component: string; shot?: string }[], most = 2, share = 1): string[] {
+// The calm styles draw every scene as a 3D world from its shot (one Opus call each); the library picture is only the
+// fallback when a drawing fails, used at most once per video. The last video's pictures are only a preference (in the
+// prompt), never a hard check, so a narrow topic can't fail planning by running out of fresh pictures.
+// `drawAll`: every scene must have a shot (the director's plan; the stitched long plan is checked without it).
+export function calmIssues(scenes: { component: string; shot?: string }[], most = 2, drawAll = false): string[] {
   const out: string[] = [];
   const shots = scenes.flatMap((s) => (s.shot ? [normShot(s.shot)] : []));
-  const cap = Math.ceil(scenes.length * share);
-  if (shots.length > cap) out.push(`too many drawn scenes: ${shots.length} of ${scenes.length} have a shot, at most ${cap} may; keep shots for the moments no library picture can show and use the closest library picture (no shot) for the rest`);
+  const missing = scenes.flatMap((s, i) => (s.shot ? [] : [i + 1]));
+  if (drawAll && missing.length) out.push(`every scene is drawn as a 3D world, so every scene needs a shot; these have none: ${missing.join(", ")}`);
   const dup = shots.filter((x, i) => shots.indexOf(x) !== i);
   if (dup.length) out.push(`these shots repeat; every scene needs its own picture: ${[...new Set(dup)].map((d) => `"${d.slice(0, 60)}"`).join(", ")}`);
   const lib = scenes.filter((s) => !s.shot).map((s) => s.component);
   const again = [...new Set(lib.filter((c, i) => lib.indexOf(c) !== i))];
-  if (again.length) out.push(`each library picture at most once; pick another library picture (or a shot, within the drawing cap) for the other scenes that use: ${again.join(", ")}`);
+  if (again.length) out.push(`each library picture at most once; pick another library picture for the other scenes that use: ${again.join(", ")}`);
   const counts = new Map<string, number>();
   for (const s of scenes) counts.set(s.component, (counts.get(s.component) ?? 0) + 1);
   const over = [...counts].filter(([, n]) => n > most).map(([c, n]) => `${c} (${n}x)`);
@@ -331,7 +328,7 @@ async function longScenes(s: Script, vars: Record<string, string>, pal: ReturnTy
       schema: Scenes.superRefine((x, ctx) => {
         const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["scenes"], message });
         if (norm(x.scenes.map((y) => y.narration).join(" ")).join(" ") !== norm(said(k)).join(" ")) bad("your scenes must hold exactly this chapter's narration, word for word, in order");
-        calmIssues(x.scenes, 3, DRAWN_SHARE).forEach(bad);
+        calmIssues(x.scenes, 3, true).forEach(bad);
         const c = x.scenes.map((y) => y.component);
         if (k === 0 && c[0] !== pal.open) bad(`the first scene must be ${pal.open}`);
         if (k === n - 1 && c.at(-1) !== pal.close) bad(`the last scene must be ${pal.close}`);
@@ -364,7 +361,43 @@ async function longScenes(s: Script, vars: Record<string, string>, pal: ReturnTy
   return { scenes };
 }
 
-export const scenes: Job = async ({ state, note, activity, signal }) => {
+export const scenes: Job = async (ctx) => (ctx.state.layout === "blender" ? blenderScenes(ctx) : libraryScenes(ctx));
+
+// Blender Shorts (prompts/scenes-blender.md): one scene per line with its location, light, cast moods and camera intent.
+// Checked: the narration is the script's word for word, a face shows from the first line, the light switches at the
+// twist, every landing word is in its line, and only the script's cast appears.
+export const blenderScenes: Job = async ({ state, note, activity, signal }) => {
+  const s = readJson<Script>(dir(state.id, "script.json"));
+  const castNames = (s.cast ?? []).map((m) => m.name);
+  const twistBeat = s.beats.find((b) => b.section === "twist")?.narration ?? "";
+  const out = await runClaude({
+    model: OPUS,
+    prompt: fill("scenes", { topic: state.topic, script: JSON.stringify(s, null, 1), cast: castNames.join(", ") }, note, "blender"),
+    schema: BlenderScenes.superRefine((x, ctx) => {
+      const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["scenes"], message });
+      if (norm(x.scenes.map((y) => y.narration).join(" ")).join(" ") !== norm(s.beats.map((b) => b.narration).join(" ")).join(" ")) bad("the scenes' narration must be the script's narration, word for word, in order (split beats, never rewrite)");
+      if (!x.scenes[0]?.cast.length) bad("the first scene must show a character's face (the hook needs a face within the first second)");
+      for (const [i, y] of x.scenes.entries()) {
+        const unknown = y.cast.filter((c) => !castNames.includes(c.name));
+        if (unknown.length) bad(`scene ${i + 1} names ${unknown.map((c) => c.name).join(", ")}; the cast is only ${castNames.join(", ")}`);
+        if (!norm(y.narration).includes(norm(y.camera.land)[0] ?? "")) bad(`scene ${i + 1}: the camera lands on "${y.camera.land}", which isn't a word of its line`);
+      }
+      const peaks = x.scenes.filter((y) => y.peak).length;
+      if (peaks !== 1) bad(`mark exactly one scene as the peak (the big meme face), not ${peaks}`);
+      const twistAt = x.scenes.findIndex((y) => twistBeat && norm(twistBeat).slice(0, 4).every((w) => norm(y.narration).includes(w)));
+      if (twistAt > 0 && x.scenes[twistAt].light === x.scenes[twistAt - 1].light) bad("the light must change on the first twist scene (e.g. day → golden, or → storm)");
+      if (x.scenes.at(-1)!.purpose !== "outro") bad("the last scene's purpose is outro");
+    }),
+    onActivity: activity,
+    signal,
+  });
+  writeJson(dir(state.id, "scenes.json"), out);
+  rmSync(dir(state.id, "draw"), { recursive: true, force: true });
+  const places = new Set(out.scenes.map((y) => y.location)).size;
+  return `Planned ${out.scenes.length} scenes in ${places} place${places === 1 ? "" : "s"}, lit ${[...new Set(out.scenes.map((y) => y.light))].join(" → ")}.`;
+};
+
+const libraryScenes: Job = async ({ state, note, activity, signal }) => {
   const s = readJson<Script>(dir(state.id, "script.json"));
   const lastPlans = pastMono(state, "scenes.json").slice(-3).map((p) => readJson<Scenes>(dir(p.id, "scenes.json")).scenes);
   const recent = lastPlans.map((x) => `- ${x.map((y) => y.component).join(" → ")}`);
@@ -386,7 +419,7 @@ export const scenes: Job = async ({ state, note, activity, signal }) => {
     schema: Scenes.superRefine((x, ctx) => {
       const c = x.scenes.map((y) => y.component);
       const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["scenes"], message });
-      if (calm) calmIssues(x.scenes, 2, DRAWN_SHARE).forEach(bad);
+      if (calm) calmIssues(x.scenes, 2, true).forEach(bad);
       if (built) {
         if (c.some((y) => GYM.includes(y))) bad(`no workout scenes (${GYM.join(", ")})`);
         return;

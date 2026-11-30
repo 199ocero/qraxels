@@ -72,7 +72,7 @@ test("every label-only picture has its sounds, and every sound file exists", asy
   assert.ok(cues.filter((c) => c.src === SFX.knock).every((c) => c.at >= 6 && c.at < 10), "footsteps stay in the scene");
 });
 
-test("built style: its own script prompt with a rotating structure, the explained scenes prompt, a calm render", async () => {
+test("built style: its own script prompt with a rotating structure, its own calm scenes prompt (explained ones are stories), a calm render", async () => {
   const { readFileSync } = await import("node:fs");
   const { fill, BUILT_ANGLES } = await import("./bots/claude-bots.ts");
   const { propsOf } = await import("./bots/remotion.ts");
@@ -465,13 +465,37 @@ test("motivation variety: per-project camera/transition/backdrop, copied-phrase 
   assert.ok(!fullWave(["hook", "story", "dip", "turn", "rise", "peak"])); // stops at the peak
   assert.ok(!fullWave(["hook", "dip", "story", "turn", "rise", "peak", "landing"])); // out of order
   assert.ok(!fullWave(["hook", "story", "dip", "turn", undefined, "peak", "landing"])); // untagged beat
-  const { EXPLAINED_SECTIONS, ExplainedScript } = await import("./schemas.ts");
+  const { EXPLAINED_SECTIONS, STORY_SECTIONS, ExplainedScript, StoryScript } = await import("./schemas.ts");
+  assert.ok(fullWave(["hook", "stakes", "doubt", "doubt", "clues", "payoff"], STORY_SECTIONS));
+  assert.ok(!fullWave(["hook", "stakes", "clues", "doubt", "payoff"], STORY_SECTIONS)); // clues before doubt
   assert.ok(fullWave(["hook", "context", "idea", "idea", "example", "how", "caveat", "close"], EXPLAINED_SECTIONS));
   assert.ok(!fullWave(["hook", "context", "idea", "example", "how", "caveat"], EXPLAINED_SECTIONS)); // no close
-  const said = (n: number) => ({ title: "t", hook: "h", analogy: "a", analogy_breaks_down: "b", flagged_claims: [], estimated_seconds: 100, beats: Array.from({ length: 10 }, () => ({ narration: Array(n).fill("word").join(" "), visual_idea: "v" })) });
+  // A story Short also needs its cast (tested in "story cast"); the other styles ignore it.
+  const cast = [{ name: "baker", color: "orange", top: "hoodie", hat: "chef", accent: "gold", pants: "denim", shoes: "white" }];
+  const said = (n: number) => ({ title: "t", hook: "h", analogy: "a", analogy_breaks_down: "b", flagged_claims: [], estimated_seconds: 100, cast, beats: Array.from({ length: 10 }, () => ({ narration: Array(n).fill("word").join(" "), visual_idea: "v" })) });
   assert.ok(ExplainedScript.safeParse(said(25)).success && !ExplainedScript.safeParse(said(18)).success && !ExplainedScript.safeParse(said(30)).success); // 250 ok, 180 too short, 300 runs past 2 min
+  assert.ok(StoryScript.safeParse(said(22)).success && !StoryScript.safeParse(said(18)).success && !StoryScript.safeParse(said(25)).success); // story Shorts: 220 ok, 180 too short, 250 too long
+  const tagged = said(22);
+  tagged.beats = tagged.beats.map((b) => ({ ...b, narration: `[excited] [shouting] ${b.narration}` }));
+  assert.ok(StoryScript.safeParse(tagged).success); // [tags] aren't counted as words
   const { transitionFor: tr } = await import("../remotion/mono.ts");
   assert.equal(tr(0, { purpose: "payoff", component: "Chart" }, 1, true), "fade"); // explainers fade, never flash
+  assert.equal(tr(3, { purpose: "explain", component: "Chart" }, 1, true, true), "whip"); // story Shorts whip shot to shot
+  const { videoEnd } = await import("../remotion/mono.ts");
+  const { measure } = await import("./sounds.ts");
+  const pcm = new Int16Array(48000); // 1 s: silence, a 0.1 s tone at half scale from 0.4 s, silence
+  for (let i = 19200; i < 24000; i++) pcm[i] = Math.round(16384 * Math.sin(i / 5));
+  const m = measure(pcm, 48000);
+  assert.ok(Math.abs(m.start - 0.395) < 0.002 && Math.abs(m.end - 0.55) < 0.002, `trim ${m.start}-${m.end}`);
+  assert.ok(Math.abs(m.tp + 6) < 0.1 && Math.abs(m.lufs + 9) < 0.3, `levels ${m.tp} ${m.lufs}`); // -6 dBFS peak, sine RMS 3 dB under it
+  assert.throws(() => measure(new Int16Array(100), 48000)); // silence is an error, not a sound
+  const { talking } = await import("../remotion/components/kit.tsx");
+  const spoken = [{ word: "He", start: 0 }, { word: "shouts,", start: 0.3 }, { word: "\u201cYou're", start: 1 }, { word: "fired.\u201d", start: 1.4 }, { word: "Then", start: 2.5 }];
+  assert.equal(talking(0.15 * 30, spoken), 0); // narration: nobody talks
+  assert.ok(talking(1.2 * 30, spoken) > 0.9 && talking(1.7 * 30, spoken) > 0.9); // mid-word inside the quote
+  assert.equal(talking(2.2 * 30, spoken), 0); // the pause after the quote
+  assert.equal(talking(2.7 * 30, spoken), 0); // narration again
+  assert.equal(videoEnd([{ end: 60 }], true), 60.15); // and cut on the last word, no held outro
   const calmCams = Array.from({ length: 40 }, (_, i) => cameraFor(i, { purpose: "explain", component: "Chart" }, 5, true));
   assert.ok(calmCams.every((c) => !["punch", "swing", "dutch", "handheld", "orbit"].includes(c)));
   const old = runs("Get up when it's cold! Get up when it hurts!");
@@ -520,8 +544,8 @@ test("calm styles: library pictures once and only where they fit, the rest drawn
   assert.deepEqual(calmIssues([sc("Giza"), sc("Giza", "the pyramid, now finished")]), []); // a return to the picture is drawn
   assert.match(calmIssues([sc("Giza", "The ramp."), sc("Sledge", "the ramp")]).join(), /shots repeat/);
   assert.match(calmIssues(["Giza", "Giza", "Giza"].map((c, i) => sc(c, `s${i}`))).join(), /Giza \(3x\)/);
-  assert.match(calmIssues([sc("Giza", "a"), sc("Lever", "b"), sc("Sledge", "c"), sc("Timeline")], 2, 1 / 3).join(), /too many drawn scenes: 3 of 4 .* at most 2/);
-  assert.deepEqual(calmIssues([sc("Giza", "a"), sc("Lever"), sc("Sledge"), sc("Timeline")], 2, 1 / 3), []); // 1 of 4 drawn: within the cap
+  assert.match(calmIssues([sc("Giza", "a"), sc("Lever", "b"), sc("Sledge"), sc("Timeline")], 2, true).join(), /every scene needs a shot; these have none: 3, 4/);
+  assert.deepEqual(calmIssues([sc("Giza", "a"), sc("Lever", "b"), sc("Sledge", "c")], 2, true), []); // every scene drawn
   const ok = `import { useCurrentFrame } from "remotion";\nimport { Frame } from "kit";\nexport default function S({ p, t }) { const f = useCurrentFrame(); return <Frame p={p} t={t}><circle r={f} /></Frame>; }`;
   assert.deepEqual(checkDrawing(ok), []);
   assert.match(toJs(ok), /require\("kit"\)/); // CommonJS, so remotion/drawn.tsx can hand it the kit
@@ -745,7 +769,7 @@ test("video description lists confirmed sources once, chapters, credit and the d
     { claim: "d", verdict: "unsure" as const },
   ] };
   const d = videoDescription("How X makes money", ["0:00 One"], fc, "Music: Song", true);
-  assert.equal(d, "How X makes money\n\nChapters\n0:00 One\n\nSources\nhttps://sec.gov/x\n\nMusic\nMusic: Song\n\nFor educational purposes only. Not financial advice.\n");
+  assert.equal(d, "How X makes money\n\nChapters\n0:00 One\n\nSources\nhttps://sec.gov/x\n\nCredits\nMusic: Song\n\nFor educational purposes only. Not financial advice.\n");
   assert.equal(videoDescription("T", [], { claims: [] }, "", false), "T\n"); // nothing to add, no empty headers
 });
 
@@ -789,4 +813,104 @@ test("wav wraps raw 16-bit mono PCM in a 44-byte header", async () => {
   assert.equal(w.toString("ascii", 0, 4) + w.toString("ascii", 8, 16) + w.toString("ascii", 36, 40), "RIFFWAVEfmt data");
   assert.equal(w.readUInt32LE(24), 24000);
   assert.equal(w.readUInt32LE(40), 48000);
+});
+
+test("a drawn scene plays its own real sounds: one unbroken bed per place, spot peaks on their frame, no library-picture sounds", async () => {
+  const { sfxCues } = await import("../remotion/mono.ts");
+  const scenes = [
+    { component: "Chart", start: 0, end: 3, purpose: "explain", props: {} },
+    { component: "Plan", start: 3, end: 6, purpose: "explain", props: { items: ["a"] } },
+    { component: "Cash", start: 6, end: 9, purpose: "explain", props: {} },
+  ];
+  const lib = { store: { src: "sound/lib/store.m4a", kind: "bed" as const, peak: 0 }, scanner: { src: "sound/lib/scanner.m4a", kind: "spot" as const, peak: 0.1 } };
+  const cues = sfxCues(scenes, [], 0, true, [[{ id: "store" }, { id: "scanner", f: 30 }], [{ id: "store" }, { id: "unknown", f: 3 }], null], lib);
+  const beds = cues.filter((c) => c.src === lib.store.src);
+  assert.equal(beds.length, 1); // the store keeps its sound across the cut
+  assert.ok(Math.abs(beds[0].at) < 1e-9 && Math.abs(beds[0].dur! - 6.3) < 1e-9);
+  const scan = cues.find((c) => c.src === lib.scanner.src)!;
+  assert.ok(Math.abs(scan.at - 0.9) < 1e-9 && scan.mark === 1); // its peak (0.1 s in) on frame 30
+  assert.ok(!cues.some((c) => c.at > 2 && c.at < 2.3)); // the Chart picture's ding (at 75%) doesn't play under the drawing
+  assert.equal(sfxCues(scenes, [], 0, true).length, sfxCues(scenes, [], 0, true, [], {}).length); // undrawn videos unchanged
+});
+
+test("footfalls: the frames a walk plants a foot", async () => {
+  const { footfalls } = await import("../remotion/components/kit.tsx");
+  assert.deepEqual(footfalls(0, 100), [16, 48, 79]); // ph = f * 0.1 crosses π/2 + kπ
+  assert.deepEqual(footfalls(0, 30, (f) => f * 0.2), [8, 24]);
+});
+
+test("story cast: fixed looks, checked in the script and in every drawing", async () => {
+  const { StoryScript, CAST_HATS, lookOf, castLooks } = await import("./schemas.ts");
+  const { HATS } = await import("../remotion/components/Figure3D.tsx");
+  const { checkDrawing } = await import("./bots/draw.ts");
+  assert.deepEqual([...CAST_HATS], [...HATS]); // the script's hat list is the renderer's
+  const shop = { name: "shopkeeper", color: "green", top: "hoodie", item: "apron", accent: "lime", pants: "denim", shoes: "white" } as const;
+  const rival = { name: "rival", color: "purple", top: "suit", hat: "tophat", accent: "gold", pants: "charcoal", shoes: "black" } as const;
+  assert.deepEqual(lookOf(rival), { color: "#7a3cf0", outfit: "suit", hat: "tophat", accent: "#f2c230", pants: "#2b2b33", shoes: "#1c1c1c" });
+  assert.equal(castLooks([shop]).shopkeeper.outfit, "apron");
+  const beats = Array.from({ length: 5 }, () => ({ narration: Array(44).fill("word").join(" "), visual_idea: "x" })); // 220 words
+  const script = { title: "t", hook: "h", analogy: "a", analogy_breaks_down: "b", beats, flagged_claims: [], estimated_seconds: 60 };
+  const issues = (cast?: unknown[]) => { const r = StoryScript.safeParse({ ...script, cast }); return r.success ? "" : r.error.issues.map((i) => i.message).join(" | "); };
+  assert.equal(issues([shop, rival]), "");
+  assert.match(issues(undefined), /give the cast/);
+  assert.match(issues([shop, { ...rival, color: "green" }]), /own colour/);
+  assert.match(issues([{ ...shop, item: undefined }]), /marks their role/);
+  assert.match(issues([{ ...shop, color: "beige" }]), /Invalid/); // only the fixed palette
+  // Drawings: every character spreads a cast look or is a grey extra.
+  const d = (body: string) => `import * as THREE from "three";\nimport { Frame, Three, hooded } from "kit";\nexport default function S({ p, t, cast }) { const s = new THREE.Scene(); ${body} return <Frame p={p} t={t} />; }`;
+  const names = ["shopkeeper", "rival"];
+  assert.deepEqual(checkDrawing(d(`s.add(hooded({ ...cast.shopkeeper, pose: STAND, mood: "happy" }), hooded({ color: "#888888" }));`), names), []);
+  assert.match(checkDrawing(d(`s.add(hooded({ color: "#2fbf4a", outfit: "apron" }));`), names).join(), /isn't from the cast/);
+  assert.match(checkDrawing(d(`s.add(hooded({ ...cast.mom }));`), names).join(), /cast is only cast.shopkeeper, cast.rival/);
+  assert.match(checkDrawing(d(`return <Figure x={0} pose={STAND} color="#ff0000" />;`), names).join(), /isn't from the cast/);
+  assert.deepEqual(checkDrawing(d(`s.add(hooded({ color: "#2fbf4a" }));`)), []); // other layouts: no cast rule
+});
+
+test("Blender Shorts: a story layout with its own sections, word limit, cast looks and a preview gate before the render", async () => {
+  const { BlenderScript, BLENDER_SECTIONS } = await import("./schemas.ts");
+  const { fullWave } = await import("./bots/claude-bots.ts");
+  assert.ok(P.LAYOUTS.includes("blender"));
+  assert.ok(P.isStory("blender") && P.isStory("explained") && !P.isStory("long") && !P.isStory("mono"));
+  assert.equal(P.gateAfter("build", "blender"), "preview");
+  assert.equal(P.gateAfter("build", "explained"), undefined);
+  assert.equal(P.gateAfter("render", "blender"), "video");
+  // the Ricks Clips order, complete and ending on the twist
+  assert.ok(fullWave(["hook", "context", "escalation", "escalation", "question", "twist"], BLENDER_SECTIONS));
+  assert.ok(!fullWave(["hook", "escalation", "question", "twist"], BLENDER_SECTIONS), "context is missing");
+  assert.ok(!fullWave(["hook", "context", "escalation", "twist", "question"], BLENDER_SECTIONS), "must end on the twist");
+  const line = (n: number) => Array.from({ length: n }, () => "money").join(" ");
+  const script = (words: number, cast: unknown[]) => ({
+    title: "Why cafés lose money on cheap coffee", hook: "h", analogy: "a", analogy_breaks_down: "b", flagged_claims: [], estimated_seconds: 60,
+    beats: [0, 1, 2, 3].map((k) => ({ section: BLENDER_SECTIONS[k], narration: line(k ? Math.floor(words / 4) : words - 3 * Math.floor(words / 4)), visual_idea: "v" })),
+    cast,
+  });
+  const owner = { name: "owner", color: "teal", top: "hoodie", item: "apron", accent: "red", pants: "denim", shoes: "white", hat: "cowboy", hair: "curly", hair_color: "black", facial: "beard" };
+  assert.ok(BlenderScript.safeParse(script(195, [owner])).success, "a cowboy hat, curly hair and a beard are Blender looks");
+  assert.ok(!BlenderScript.safeParse(script(230, [owner])).success, "over 210 words");
+  assert.ok(!BlenderScript.safeParse(script(195, [])).success, "no cast");
+  assert.ok(!BlenderScript.safeParse(script(195, [owner, owner])).success, "a name twice");
+  assert.ok(!BlenderScript.safeParse(script(195, [{ ...owner, hat: "sombrero" }])).success, "not a kit hat");
+});
+
+test("Blender scene files: only the kit and the script's cast, never files, the system or Blender's operators", async () => {
+  const { checkScene } = await import("./bots/blender.ts");
+  const ok = `from kit import props\n\ndef scene(k):\n    owner = k.cast("owner")\n    k.put(owner, spot="barista")\n    k.shot(owner)\n    return []\n`;
+  assert.deepEqual(checkScene(ok, ["owner"]), []);
+  const bad = (code: string) => checkScene(code, ["owner"]);
+  assert.match(bad(ok.replace('k.cast("owner")', 'k.cast("stranger")')).join(), /the cast is only owner/);
+  assert.match(bad(`import os\n${ok}`).join(), /imports os/);
+  assert.match(bad(ok.replace("return []", "kit.geo.os.system('rm -rf ~')\n    return []")).join(), /\.os|\.system/);
+  assert.match(bad(ok.replace("return []", "props.bpy.ops.wm.quit_blender()\n    return []")).join(), /\.bpy|\.ops/);
+  assert.match(bad(ok.replace("return []", "open('/etc/passwd')\n    return []")).join(), /uses open/);
+  assert.match(bad(ok.replace("return []", "k._b.dir\n    return []")).join(), /\._b/);
+  assert.match(bad(ok.replace("return []", "while True:\n        pass\n    return []")).join(), /while/);
+  assert.match(bad("x = 1\n").join(), /def scene/);
+});
+
+test("Blender Shorts render one place at a time: parts split exactly where the place changes", async () => {
+  const { renderParts } = await import("./bots/blender.ts");
+  const at = (...l: string[]) => l.map((location) => ({ location }));
+  assert.deepEqual(renderParts(at("house", "house", "office", "office", "office", "ballpark", "office", "house")), [[1, 2], [3, 5], [6, 6], [7, 7], [8, 8]]);
+  assert.deepEqual(renderParts(at("cafe")), [[1, 1]]);
+  assert.deepEqual(renderParts([]), []);
 });

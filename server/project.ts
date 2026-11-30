@@ -8,15 +8,21 @@ export const ARCHIVE = join(PROJECTS, "_archive");
 export const STEPS = ["script", "scenes", "voice", "build", "render"] as const;
 export type Step = (typeof STEPS)[number];
 export type StepStatus = "pending" | "working" | "done" | "failed";
-export type Gate = "script" | "video";
+export type Gate = "script" | "preview" | "video";
 // The gate that sits right after a step, if any.
 export const GATE_AFTER: Partial<Record<Step, Gate>> = { script: "script", render: "video" };
+// Blender Shorts also stop after the build: a quick three.js preview in Remotion Studio before the slow render.
+export const gateAfter = (step: Step, layout: Layout): Gate | undefined => (layout === "blender" && step === "build" ? "preview" : GATE_AFTER[step]);
 // Every video renders in the black-and-white "mono" look. "mono" is a fired-up motivation speech; "explained" is a calm
 // explainer (one idea, its context, an example, what to do) with gentler cuts and piano music; "built" is the same calm
 // style for history and engineering ("how was it built / how did it work"), with its own script (prompts/script-built.md).
 // "long" is a 16:9 explained video of 8–10 minutes in chapters (prompts/script-long.md), shown split screen.
-export const LAYOUTS = ["explained", "mono", "built", "long"] as const;
+// "blender" is a story Short rendered in Blender (blender/): stick-figure cast in a real-looking world, told with the
+// Ricks Clips method (prompts/script-blender.md); it shares the story Shorts' one-take voice and story music.
+export const LAYOUTS = ["explained", "mono", "built", "long", "blender"] as const;
 export type Layout = (typeof LAYOUTS)[number];
+// Story Shorts: told as one story in one ElevenLabs take, with the story music and a named cast.
+export const isStory = (layout: Layout) => layout === "explained" || layout === "blender";
 
 export type State = {
   id: string;

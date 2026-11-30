@@ -5,3 +5,16 @@ projects/
 # Mixkit licence: use in videos, don't redistribute the raw files. `npm run setup` downloads them.
 public/sound/
 .DS_Store
+# Poly Haven CC0 files for the Blender Shorts; `npm run setup` downloads them (scripts/fetch-assets.py).
+blender/assets/
+__pycache__/
+blender/reference/
+
+# three.js preview exports (big, rebuilt by the build step)
+public/threetest/*.glb
+public/threetest/scene*.json
+public/threetest/voice.mp3
+public/threetest/short/
+
+# Blender drops this noise cache in whatever folder it runs from
+waveletNoiseTile.bin

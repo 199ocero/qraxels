@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from "node:path";
 import { ensureBrowser } from "@remotion/renderer";
 import { ROOT } from "./project.ts";
+import { ensureLibrary } from "./sounds.ts";
 
 const ok = (m: string) => console.log(`  ✔ ${m}`);
 const bad: string[] = [];
@@ -72,6 +73,20 @@ const credits = existsSync(creditsFile) ? JSON.parse(readFileSync(creditsFile, "
 writeFileSync(creditsFile, JSON.stringify({ ...credits, ...CREDITS }, null, 2) + "\n"); // keeps credits you added for your own tracks
 writeFileSync(stamp, want);
 ok("sound bank ready in public/sound/ (add your own music to public/sound/music/)");
+
+// The 3D worlds' real-recording library (remotion/sounds.json, picked by listening with earshot): downloaded, trimmed and
+// levelled into public/sound/lib/ with Remotion's ffmpeg. Sounds the drawings add later land there too (server/sounds.ts).
+console.log("\nPreparing the real-sound library for the 3D worlds…");
+let added = 0;
+await ensureLibrary(() => added++);
+ok(`real-sound library ready in public/sound/lib/ (${added} new)`);
+
+// Blender Shorts (layout "blender"): optional, so a missing Blender is a note, not a failure.
+console.log("\nPreparing the Blender Shorts' sky and textures…");
+if (has(process.env.BLENDER || "blender").status === 0) {
+  execFileSync("uv", ["run", "--project", "voice", "python", "scripts/fetch-assets.py"], { cwd: ROOT, stdio: "inherit" });
+  ok("Blender found");
+} else console.log("  ! Blender isn't installed (brew install --cask blender); Blender Shorts won't build until it is.");
 
 try {
   process.loadEnvFile(join(ROOT, ".env"));

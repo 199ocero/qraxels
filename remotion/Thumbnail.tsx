@@ -1,5 +1,6 @@
 import { AbsoluteFill, useVideoConfig, type CalculateMetadataFunction } from "remotion";
 import { Defs } from "./Brand.tsx";
+import { setToyFigure } from "./components/Figure3D.tsx";
 import { Drawn } from "./drawn.tsx";
 import { Explainer, WIDE, type ExplainerProps } from "./Explainer.tsx";
 import { videoEnd } from "./mono.ts";
@@ -11,18 +12,19 @@ export type ThumbnailProps = { video: ExplainerProps; title: string; cover?: str
 
 // As long as the video, so renderStill can pick any of its frames.
 export const thumbnailMetadata: CalculateMetadataFunction<ThumbnailProps> = ({ props }) => ({
-  durationInFrames: Math.ceil(videoEnd(props.video.scenes) * FPS),
+  durationInFrames: Math.ceil(videoEnd(props.video.scenes, props.video.story) * FPS),
   ...(props.video.wide ? { width: WIDE.W, height: WIDE.H } : {}),
 });
 
 export function Thumbnail({ cover, ...props }: ThumbnailProps) {
   const { width: w, height: h } = useVideoConfig();
+  setToyFigure(!!props.video.story); // a story Short's cover draws its cast as the toy figure, like the video
   if (!cover) return <Framed {...props} />;
   return (
     <AbsoluteFill style={{ background: "#000" }}>
       {/* The glow, grain and spotlight filters the cover refers to by id. */}
       <svg width={0} height={0} style={{ position: "absolute" }}><Defs /></svg>
-      <Drawn i={-1} js={cover} fallback={<Framed {...props} />} props={{ w, h, title: props.title } as never} />
+      <Drawn i={-1} js={cover} fallback={<Framed {...props} />} props={{ w, h, title: props.title, cast: props.video.cast ?? {} } as never} />
     </AbsoluteFill>
   );
 }

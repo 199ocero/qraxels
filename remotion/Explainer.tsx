@@ -1,6 +1,6 @@
 import { AbsoluteFill, Easing, Sequence, interpolate, staticFile, useCurrentFrame, type CalculateMetadataFunction } from "remotion";
-import { Audio } from "@remotion/media";
-import type { Scene, Word } from "../server/schemas.ts";
+import { Audio, Video } from "@remotion/media";
+import type { Look, Scene, Word } from "../server/schemas.ts";
 import { useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { Canvas, FPS, H, MONO, SAFE, W, WIDE_CANVAS, font, stage, type Theme } from "./theme.ts";
 import { Callout, HookCard } from "./components/Cards.tsx";
@@ -17,10 +17,13 @@ import * as Built from "./components/Built.tsx";
 import * as Relics from "./components/Relics.tsx";
 import { MonoCaptions, MonoFrame, MonoMotion, MonoSound } from "./MonoLayer.tsx";
 import { LightLeaks } from "./MonoFx.tsx";
-import { Drawn } from "./drawn.tsx";
+import { Dips } from "./Dips.tsx";
+import { Drawn, Try, soundsOf, type DrawnSound } from "./drawn.tsx";
+import * as Lib3D from "./components/3d/index.ts";
 import { Backdrop, Defs } from "./Brand.tsx";
 import { Figure, STAND } from "./components/Mono.tsx";
-import { END_SCREEN, OUTRO, backdropFor, dropAt, hitTime, videoEnd, type Track } from "./mono.ts";
+import { setToyFigure } from "./components/Figure3D.tsx";
+import { END_SCREEN, OUTRO, outroOf, backdropFor, dropAt, hitTime, videoEnd, type LibEntry, type Track } from "./mono.ts";
 
 export type ExplainerProps = {
   scenes: Scene[];
@@ -34,8 +37,16 @@ export type ExplainerProps = {
   seed?: number;
   // Explainer style: fades between scenes, no beat pulse or hit shakes (MonoLayer.tsx).
   calm?: boolean;
+  // Explained story Shorts: whips between shots, 1–2-word captions mid-frame, and a hard cut on the last word so it loops.
+  story?: boolean;
   // Per scene: its own drawing compiled to JS (server/bots/draw.ts), or null to play the library component.
   drawn?: (string | null)[];
+  // Story Shorts: the cast's looks by name (script.json cast → lookOf), handed to every drawing as `cast`.
+  cast?: Record<string, Look>;
+  // The real-recording library the drawings' sounds name (server/sounds.ts playable): id → file, bed or spot, peak.
+  sounds?: Record<string, LibEntry>;
+  // Logs the placed sound cues once (SOUND_CUES), for the earshot sync check after a render (server/bots/remotion.ts).
+  logCues?: boolean;
   // Off for thumbnails (remotion/Thumbnail.tsx), which put the title there instead.
   captions?: boolean;
   // Long videos: 16:9, full width. Drawings are made for the wide canvas; library pictures sit centred, cropped to their
@@ -53,6 +64,10 @@ export type ExplainerProps = {
   tallAs?: TallAs[];
   // Build check (renderStills): log DRAW_CUT for drawings (wide, or native in a Short) with shapes out of place (Probe).
   probe?: boolean;
+  // Blender Shorts: the picture is the Blender render (a file in the project folder, played muted, full frame) and
+  // each scene's sounds come from its scene file (blender/bake.json); no library pictures, frames or whips on top.
+  blenderVideo?: string;
+  blenderSounds?: DrawnSound[][];
 };
 export type TallAs = "native" | "pan" | "box" | null;
 
@@ -189,6 +204,9 @@ const VISUALS: Record<Scene["component"], React.FC<{ p: any; t: Theme; dur: numb
   ...Relics,
 };
 
+// The calm styles' 3D versions of the library pictures (scripts/convert-3d.ts); motivation keeps the flat ones.
+const VISUALS_3D: Record<string, React.FC<any>> = Lib3D;
+
 // Long videos end on END_SCREEN seconds of the mascot pointing at empty space, where YouTube's end-screen elements
 // (a video to watch next, subscribe) go. Shorts have none.
 export const tailOf = (p: Pick<ExplainerProps, "wide" | "endCard">) => (p.wide && !p.endCard ? END_SCREEN : 0);
@@ -210,7 +228,7 @@ function EndScreen() {
 }
 
 export const calculateMetadata: CalculateMetadataFunction<ExplainerProps> = ({ props }) => {
-  return { durationInFrames: Math.ceil((videoEnd(props.scenes) + tailOf(props)) * FPS), fps: FPS, width: props.wide ? WIDE.W : W, height: props.wide ? WIDE.H : H };
+  return { durationInFrames: Math.ceil((videoEnd(props.scenes, props.story) + tailOf(props)) * FPS), fps: FPS, width: props.wide ? WIDE.W : W, height: props.wide ? WIDE.H : H };
 };
 
 // Mono backdrops: one per project (backdropFor), all faint so the figures stay on top.
@@ -359,46 +377,62 @@ function EndCard({ text, total }: { text: string; total: number }) {
   ) : null;
 }
 
-export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm = false, drawn = [], captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false }: ExplainerProps) {
+export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm = false, story = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds }: ExplainerProps) {
   const music = maybe ?? undefined; // null = no music (see propsOf)
+  setToyFigure(story); // story Shorts draw their cast as the toy figure (Figure3D.tsx toyRig)
   const t = MONO;
-  const end = videoEnd(scenes);
+  const end = videoEnd(scenes, story);
   // Frame (within its scene) when the scene's hit word is spoken, for the camera's punch-in.
   const hitFrame = (i: number) => {
     const h = hitTime(i, scenes[i].hit, words);
     return h === undefined ? undefined : (h - (scenes[i].start ?? 0)) * FPS;
   };
-  const visuals = scenes.map((s, i) => {
-    const from = Math.round((s.start ?? 0) * FPS);
-    // The last scene keeps playing through the outro instead of cutting to an empty frame.
-    const dur = Math.max(1, Math.round(((s.end ?? (s.start ?? 0) + 3) + (i === scenes.length - 1 ? OUTRO : 0)) * FPS) - from);
+  const from = (s: Scene) => Math.round((s.start ?? 0) * FPS);
+  // The last scene keeps playing through the outro instead of cutting to an empty frame.
+  const durOf = (s: Scene, i: number) => Math.max(1, Math.round(((s.end ?? (s.start ?? 0) + 3) + (i === scenes.length - 1 ? outroOf(story) : 0)) * FPS) - from(s));
+  const wordsOf = (s: Scene, i: number) => words.filter((x) => x.scene === i).map((x) => ({ word: x.word, start: x.start - (s.start ?? 0) }));
+  // Each drawing's own sounds (its place's ambience, its foley), worked out once.
+  const drawnSounds = useMemo(() => (blenderSounds ? scenes.map((_, i) => blenderSounds[i] ?? []) : scenes.map((s, i) => (drawn[i] ? soundsOf(drawn[i]!, { dur: durOf(s, i), w: wordsOf(s, i) }) : null))), [scenes, words, drawn, blenderSounds]);
+  // Blender Shorts have no library pictures (their scenes carry no component).
+  const visuals = blenderVideo ? [] : scenes.map((s, i) => {
+    const dur = durOf(s, i);
     const V = VISUALS[s.component];
-    const vp = { p: s.props, t, dur, w: words.filter((x) => x.scene === i).map((x) => ({ word: x.word, start: x.start - (s.start ?? 0) })), hit: hitFrame(i) };
+    const vp = { p: s.props, t, dur, w: wordsOf(s, i), hit: hitFrame(i), cast };
     const js = drawn[i];
     // On the wide canvas a library picture sits centred; drawings are made for the wide canvas itself.
     const as = js && !wide ? tallAs[i] ?? "native" : null;
     const asWide = wide || as === "pan" || as === "box";
-    const lib = asWide ? <Portrait><V {...vp} /></Portrait> : <V {...vp} />;
+    const flat = asWide ? <Portrait><V {...vp} /></Portrait> : <V {...vp} />;
+    // A 3D picture fills either canvas itself, like a drawing; its flat original plays if it throws.
+    const V3 = calm ? VISUALS_3D[s.component] : undefined;
+    const lib = V3 ? <Try name={s.component} fallback={flat}><V3 {...vp} t={wide ? { ...t, wide: true } : t} /></Try> : flat;
     const d = js ? <Drawn i={i} js={js} fallback={lib} props={asWide ? { ...vp, t: { ...t, wide: true } } : vp} /> : lib;
     const v = as === "box" ? <Landscape>{d}</Landscape> : as === "pan" ? <Pan dur={dur}>{d}</Pan> : js && probe && (wide || as === "native") ? <Probe i={i}>{d}</Probe> : d;
     // A drawing has its own text and composition: never mirror it, and focus the camera on its centre.
     const framed = js ? ({ ...s, component: "Drawn" } as unknown as Scene) : s;
     return (
-      <Sequence key={i} from={from} durationInFrames={dur} name={`${i + 1}. ${js ? "Drawn" : s.component}`}>
-        <MonoFrame i={i} s={framed} dur={dur} seed={seed} hit={hitFrame(i)} calm={calm}>
+      <Sequence key={i} from={from(s)} durationInFrames={dur} name={`${i + 1}. ${js ? "Drawn" : s.component}`}>
+        <MonoFrame i={i} s={framed} dur={dur} seed={seed} hit={hitFrame(i)} calm={calm} story={story}>
           {v}
         </MonoFrame>
       </Sequence>
     );
   });
-  const picture = (
+  const picture = blenderVideo ? (
+    <>
+      <Video src={staticFile(blenderVideo)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      {/* a fade through black where the place changes (scenes.json's location; the Blender render cuts there) */}
+      <Dips at={scenes.flatMap((s, i) => (i > 0 && (s as { location?: string }).location !== (scenes[i - 1] as { location?: string }).location ? [from(s)] : []))} />
+      {captions && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} story={story} />}
+    </>
+  ) : (
     <>
       <MonoBackdrop seed={seed} />
       <MonoMotion scenes={scenes} words={words} music={music} seed={seed} calm={calm}>
         {visuals}
       </MonoMotion>
-      {captions && !wide && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} />}
-      <LightLeaks drop={dropAt(scenes)} end={end} seed={seed} />
+      {captions && !wide && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} story={story} />}
+      <LightLeaks drop={dropAt(scenes)} end={end} seed={seed} outro={outroOf(story)} />
     </>
   );
   return (
@@ -412,7 +446,7 @@ export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm =
       ) : (
         picture
       )}
-      <FadeOut total={Math.ceil(end * FPS)} />
+      {!story && <FadeOut total={Math.ceil(end * FPS)} />}
       {endCard && <EndCard text={endCard} total={Math.ceil(end * FPS)} />}
       {tailOf({ wide, endCard }) > 0 && (
         <Sequence from={Math.ceil(end * FPS)} name="end screen">
@@ -420,7 +454,7 @@ export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm =
         </Sequence>
       )}
       {/* The music carries on under the end screen and fades at the very end. */}
-      <MonoSound track={music} tracks={chapterMusic} scenes={scenes} words={words} seed={seed} end={end + tailOf({ wide, endCard })} calm={calm} />
+      <MonoSound track={music} tracks={chapterMusic} scenes={scenes} words={words} seed={seed} end={end + tailOf({ wide, endCard })} calm={calm} drawn={drawnSounds} lib={sounds} logCues={logCues} />
       {audio.map((a, i) => {
         const from = Math.max(0, Math.round(a.start * FPS));
         return (

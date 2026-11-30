@@ -61,6 +61,24 @@ function MusicPicker({ p }: { p: State }) {
   );
 }
 
+// Remotion Studio playing the three.js preview (server/bots/blender.ts STUDIO_PORT); remounts (reloads) after each fix.
+// The chat column is narrow for the Studio's editor, so it can go full screen or open in its own tab.
+function StudioPreview() {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const url = `http://${location.hostname}:4322/ThreeShort`;
+  return (
+    <>
+      <iframe ref={frame} className="studio" src={url} title="Preview in Remotion Studio" allow="fullscreen; autoplay" />
+      <div className="row">
+        <button onClick={() => frame.current?.requestFullscreen()}>Full screen</button>
+        <a href={url} target="_blank" rel="noreferrer">
+          Open in a new tab
+        </a>
+      </div>
+    </>
+  );
+}
+
 export function GateCard({ p }: { p: State }) {
   const [note, setNote] = useState("");
   const [to, setTo] = useState(p.gate === "script" ? "script" : "scenes");
@@ -76,9 +94,15 @@ export function GateCard({ p }: { p: State }) {
   };
   return (
     <div className="gate">
-      {p.gate === "script" ? <ScriptPreview id={p.id} /> : <video src={`/files/${p.id}/out.mp4?v=${p.updated_at}`} controls playsInline />}
+      {p.gate === "script" ? (
+        <ScriptPreview id={p.id} />
+      ) : p.gate === "preview" ? (
+        <StudioPreview key={p.updated_at} />
+      ) : (
+        <video src={`/files/${p.id}/out.mp4?v=${p.updated_at}`} controls playsInline />
+      )}
       <button className="approve" disabled={busy} onClick={() => act(() => api("approve", { id: p.id }))}>
-        Approve {p.gate === "script" ? "script" : "video"}
+        {p.gate === "script" ? "Approve script" : p.gate === "preview" ? "Approve preview, render it" : "Approve video"}
       </button>
       {p.gate === "video" && <MusicPicker p={p} />}
       <textarea placeholder="Or say what to change…" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
@@ -200,7 +224,8 @@ export function Chat({ project, setProject, onOpen }: { project: string | null; 
       <form onSubmit={send}>
         {error && <p className="error">{error}</p>}
         <select value={layout} onChange={(e) => setLayout(e.target.value)} aria-label="Video style">
-          <option value="explained">Explained</option>
+          <option value="explained">Story Short (vertical)</option>
+          <option value="blender">Blender Short (stick figures)</option>
           <option value="mono">Motivation</option>
           <option value="built">How it was built</option>
           <option value="long">Explained · long (16:9)</option>
