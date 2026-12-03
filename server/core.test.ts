@@ -37,10 +37,11 @@ test("schemas accept valid output and reject bad output", () => {
   };
   assert.ok(Script.safeParse(script).success);
   assert.ok(!Script.safeParse({ ...script, estimated_seconds: 20 }).success);
-  // Shorts: 130–170 words (~34–45 s at ~3.8 words/s); longer is refused.
-  const short = { ...script, estimated_seconds: 40, beats: Array(6).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
+  // Shorts: 160–195 words (~48–58 s at ~3.4 words/s); longer or shorter is refused.
+  const short = { ...script, estimated_seconds: 50, beats: Array(7).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
   assert.ok(ShortScript.safeParse(short).success);
-  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(8).fill(short.beats[0]) }).success); // 200 words, ~53 s
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(8).fill(short.beats[0]) }).success); // 200 words, ~59 s
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(6).fill(short.beats[0]) }).success); // 150 words
   assert.match(JSON.stringify(ShortScript.safeParse(script).error?.issues), /275 words/);
   const long = { ...script, beats: Array(14).fill(script.beats[0]) }; // 350 words, over 2 min
   assert.match(JSON.stringify(Script.safeParse(long).error?.issues), /350 words/);
@@ -959,13 +960,16 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   assert.deepEqual(sloppy("LendingTree found 47% of people paid late."), ["47%"]);
   assert.deepEqual(sloppy("So next time your phone buzzes on a Friday morning, remember:"), []);
   assert.deepEqual(sloppy("Your mom called, and you see, it's called a float."), []); // naming the trick casually, story-style, is fine
-  const { repeats, lecturesViewer, runs, spoken, PAYOFF_MAX_WORDS, genericHook } = await import("./bots/claude-bots.ts");
+  const { repeats, lecturesViewer, runs, spoken, TWIST_BY_WORDS, twistAt, genericHook } = await import("./bots/claude-bots.ts");
   assert.equal(genericHook("[steady brisk pace hushed] He pumped WATER into his oil tanks, and banks lent him millions."), true);
   assert.equal(genericHook("You won't believe what this guy did"), true);
   assert.equal(genericHook("An oil dealer pumped WATER into his tanks, and banks lent him millions."), false);
   assert.equal(genericHook("Heiress sold the same castle twice."), false); // "He" only as a whole word
   assert.equal(spoken("[amazed] He got twenty years, was out in seven, and ran ANOTHER scheme"), 12); // tags aren't words
-  assert.equal(PAYOFF_MAX_WORDS, 30);
+  assert.equal(TWIST_BY_WORDS, 100);
+  const beat = (section: string, n: number) => ({ section, narration: "[tense] " + Array(n).fill("w").join(" ") });
+  assert.equal(twistAt([beat("hook", 15), beat("clues", 80), beat("payoff", 40), beat("payoff", 30)]), 95); // tags and payoff not counted
+  assert.equal(twistAt([beat("hook", 15), beat("clues", 80)]), 0); // no payoff: the section check reports that
   assert.ok(!runs("[serious] You see, he's a banker. [tense]").has("serious you see he's a"));
   const pay = (narration: string) => [{ section: "doubt", narration: "\"Did you just get scammed?\"" }, { section: "payoff", narration }];
   assert.equal(lecturesViewer(pay("[serious] You see, the number in your app on payday isn't really yours.")), true);

@@ -76,9 +76,9 @@ const scriptOf = (min: number, max: number, secs: string) =>
 export const Script = scriptOf(240, 320, "90–120");
 // Explained and built: read calmly with pauses at ~2.25 words/s (measured), so 210–270 words fill 95–120 s.
 export const ExplainedScript = scriptOf(210, 270, "95–120");
-// Shorts: a story in full sentences, one v4 take sped up 1.25x. Measured ~3.8 words/s (228 words read in 60.1 s), so
-// 130–170 words is ~34–45 s: the 59 s oil Short averaged 37 s watched and never looped (2026-12-03).
-export const ShortScript = scriptOf(130, 170, "34–45");
+// Shorts: a story in full sentences, one Inworld take at SHORT_TEMPO 1.0 (~3.4 words/s: 168 words made a 49.6 s Short),
+// so 160–195 words is ~48–58 s. The 59 s oil Short held 73.6% average viewed (YouTube, 2026-12-04): length isn't the problem.
+export const ShortScript = scriptOf(160, 195, "48–58");
 // Story Shorts: told fast (~3.3 words/s like the reference channel, short pauses), 200–240 words is 60–75 s.
 export const StoryScript = scriptOf(200, 240, "60–75").superRefine((s, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["cast"], message });

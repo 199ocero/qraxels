@@ -51,6 +51,14 @@ def selftest():
     for text in ["costs", "$", "65", "a", "year", ".", "(", "about", ")"]:
         held = add_token(words, text, 0.0, 0.1, 0, held)
     assert [w["word"] for w in words] == ["costs", "$65", "a", "year.", "(about)"], words
+    # ride(): a phrase 12 dB down comes back to within the slack; the loud part is untouched.
+    t = np.arange(RATE * 6) / RATE
+    y = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    y[RATE * 3 :] *= 10 ** (-12 / 20)
+    r = ride(y)
+    rms = lambda a: 20 * np.log10(np.sqrt((a**2).mean()))
+    assert abs(rms(r[: RATE * 2]) - rms(y[: RATE * 2])) < 0.1, "ride changed the loud phrase"
+    assert rms(r[RATE * 4 :]) > rms(y[: RATE * 2]) - 3.5, "ride left the quiet phrase down"
     print("kokoro_tts selftest ok")
 
 
@@ -103,6 +111,25 @@ def level(audio):
     return y.astype(np.float32)
 
 
+def ride(audio, window=1.5, slack=0.0, most=12.0):
+    """Lifts phrases that sag more than `slack` dB under the voice's typical level, by up to `most` dB (only lifts, never
+    cuts). Inworld reads a "hushed" direction as a whisper ~10 dB down, which the music then covers (Crazy Eddie Short)."""
+    n = int(RATE * 0.05)
+    frames = audio[: len(audio) // n * n].reshape(-1, n)
+    db = 10 * np.log10((frames**2).mean(axis=1) + 1e-12)
+    active = db > db.max() - 40
+    if not active.any():
+        return audio
+    typical = np.percentile(db[active], 75)  # not the median: the hushed beats ran half the Crazy Eddie take
+    k = max(1, int(window / 0.05))
+    power = np.convolve(np.where(active, 10 ** (db / 10), 0), np.ones(k), "same")
+    count = np.convolve(active.astype(float), np.ones(k), "same")
+    local = np.where(count > 0, 10 * np.log10(power / np.maximum(count, 1) + 1e-12), typical)
+    boost = np.clip(typical - slack - local, 0, most)
+    centers = (np.arange(len(boost)) + 0.5) * n
+    return (audio * 10 ** (np.interp(np.arange(len(audio)), centers, boost) / 20)).astype(np.float32)
+
+
 def punch(audio):
     """A forward, dense voiceover: 3:1 compression above -24 dBFS on a 10 ms envelope (fast attack, ~80 ms release) and a
     +3 dB presence lift around 3.2 kHz. Used for the motivation style; call level() before and after."""
@@ -151,7 +178,7 @@ def main():
         # Another engine's voice.wav (server/bots/voice.ts, Inworld), levelled in place like Kokoro's.
         y, sr = sf.read(sys.argv[2], dtype="float32")
         assert sr == RATE, f"expected {RATE} Hz audio, got {sr}"
-        sf.write(sys.argv[2], level(y), RATE)
+        sf.write(sys.argv[2], level(ride(y)), RATE)
         return
     if sys.argv[1:] == ["--warmup"]:
         pipe = pipeline()

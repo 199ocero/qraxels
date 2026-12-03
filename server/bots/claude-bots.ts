@@ -79,12 +79,14 @@ export function repeats(text: string): string[] {
   return [...seen].filter(([, n]) => n >= 3).map(([k]) => k);
 }
 
-// A Short's first beat, in spoken words (~3.5 a second, measured on the oil Short): 12 words ≈ 3.4 s, the shortest full sentence that still holds both halves.
-const HOOK_MAX_WORDS = 12;
-// The reveal, the answer and the cut fit in the last ~8 s: the oil Short revealed at 35 s, ran 20 s more, and its
-// average view stopped at 37 s.
-export const PAYOFF_MAX_WORDS = 30;
+// A Short's first beat, in spoken words: the oil Short's 15-word hook kept 72.9% from swiping (YouTube, 2026-12-04).
+const HOOK_MAX_WORDS = 15;
+// The turn (the payoff's first beat) by ~30 s at ~3.4 words/s: brand-new viewers left the oil Short at 32 s, before its
+// turn at 35–40 s, and YouTube advised moving it to 25–30 s (2026-12-04).
+export const TWIST_BY_WORDS = 100;
 export const spoken = (t: string) => t.replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).length;
+// Spoken words before the first payoff beat.
+export const twistAt = (beats: { section?: string; narration: string }[]) => spoken(beats.slice(0, Math.max(0, beats.findIndex((b) => b.section === "payoff"))).map((b) => b.narration).join(" "));
 
 // A story Short's reveal stays about its characters: "you"/"your" in the payoff (besides "You see" and quoted speech)
 // is the narrator turning to lecture the viewer.
@@ -114,12 +116,11 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         const copied = [...runs(x.beats.map((b) => b.narration).join(" "))].filter((k) => used.has(k));
         if (copied.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these phrases repeat earlier videos; rewrite those lines with new words: ${copied.map((c) => `"${c}"`).join(", ")}` });
         const slop = state.layout === "short" ? sloppy(x.beats.map((b) => b.narration).join(" ")) : [];
-        // The oil Short's 14-word hook finished its contradiction at 4 s; a third of viewers had swiped by then.
         const hookWords = spoken(x.beats[0]?.narration ?? "");
         if (state.layout === "short" && hookWords > HOOK_MAX_WORDS) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook is ${hookWords} words; cut it to ${HOOK_MAX_WORDS} or fewer so the whole contradiction is spoken in about 3 seconds` });
         if (state.layout === "short" && genericHook(x.beats[0]?.narration ?? "")) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook opens on a generic "${x.beats[0].narration.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ")}"; open on who did it in one to three words you can picture ("An oil dealer…", "A broke ice farmer…")` });
-        const payoffWords = spoken(x.beats.filter((b) => b.section === "payoff").map((b) => b.narration).join(" "));
-        if (state.layout === "short" && payoffWords > PAYOFF_MAX_WORDS) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff is ${payoffWords} words; cut it to ${PAYOFF_MAX_WORDS} or fewer so the reveal, the answer and the cut land in the last few seconds and the Short loops` });
+        const turn = twistAt(x.beats);
+        if (state.layout === "short" && turn > TWIST_BY_WORDS) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff starts after ${turn} spoken words; bring the turn (how he got caught, the moment of truth) in by word ${TWIST_BY_WORDS}, about 30 s, so brand-new viewers are still watching` });
         if (state.layout === "short" && lecturesViewer(x.beats)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff turns to the viewer ("you", "your"); keep the reveal about him and the people in the story, and let the viewer make the link themselves` });
         const again = state.layout === "short" ? repeats(x.beats.map((b) => b.narration).join(" ")) : [];
         if (again.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `the story repeats itself; say each thing once and use those words for something new that happens: ${again.map((w) => `"${w}"`).join(", ")}` });
