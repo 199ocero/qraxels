@@ -132,8 +132,9 @@ export async function drawScenes(state: State, v: VoicedScenes, todo: { i: numbe
         // Opus: drew cleaner, more believable scenes than Sonnet in a side-by-side test (~80 drawings per long video, so it costs more).
         model: OPUS,
         // Long videos are drawn for the wide 1920x1080 canvas (prompts/draw-long.md).
-        // Every calm-style scene is a 3D world (prompts/draw-3d.md); the motivation style keeps its flat look.
-        prompt: fill("draw", vars, note, ...(state.layout === "long" ? ["long"] : [])) + (s.in3d || state.layout !== "mono" ? `\n${fill("draw-3d", vars)}` : "") + (state.layout === "explained" ? fill("draw-story", vars) : ""), // explained = story Shorts
+        // Every calm-style scene is a 3D world (prompts/draw-3d.md); the motivation style keeps its flat look, and so do
+        // B&W Shorts: flat white line art on black, like the Shorts the audience already watched (user, 2026-12-03).
+        prompt: fill("draw", vars, note, ...(state.layout === "long" ? ["long"] : [])) + (state.layout !== "short" && (s.in3d || state.layout !== "mono") ? `\n${fill("draw-3d", vars)}\n${fill("draw-sounds", vars)}` : "") + (state.layout === "short" ? `\n${fill("draw-short", vars)}\n${fill("draw-sounds", vars)}` : "") + (state.layout === "explained" ? fill("draw-story", vars) : ""), // explained = story Shorts; Shorts are flat 2D but still get real sound
         schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code, cast.map((m) => m.name)).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))),
         signal,
       });
@@ -158,6 +159,9 @@ export async function drawScenes(state: State, v: VoicedScenes, todo: { i: numbe
 // A drawn thumbnail (prompts/cover.md): projects/{id}/covers/{name}.tsx, compiled. An existing file is kept (redraw by
 // deleting it, or edit it by hand); null when it can't be drawn, so the frame-and-title cover is used instead.
 // `others`: the titles of the covers drawn beside this one (a long video's Shorts), so each gets its own idea.
+// A Short's cover matches its video: the opening scene's drawing is its style reference (prompts/cover-short.md).
+const firstScene = (id: string) => (existsSync(dir(id, "draw", "scene-01.tsx")) ? readFileSync(dir(id, "draw", "scene-01.tsx"), "utf8").trim() : "(not drawn yet)");
+
 export async function drawCover(state: State, name: string, title: string, lines: string[], wide: boolean, signal: AbortSignal, others = "", note?: string): Promise<string | null> {
   const f = dir(state.id, "covers", `${name}.tsx`);
   // A note (from the phone-size check) redraws a cached cover; if that fails, the old one stays.
@@ -170,14 +174,14 @@ export async function drawCover(state: State, name: string, title: string, lines
       size: wide ? "1920x1080, the YouTube video's thumbnail" : "1080x1920, the cover of a YouTube Short and a Facebook/Instagram Reel",
       format: wide
         ? "Safe area: keep everything that matters 60 px from the edges, and the bottom-right corner (x > 1650, y > 950) free: YouTube puts the duration there."
-        : "Safe area: everything that matters stays inside x 90–990, y 300–1600 (the profile grid crops to the centre 3:4, the Shorts player covers the bottom). Stack it: the words in the top third, the hero in the middle, the mascot low.",
+        : "Safe area: everything that matters stays inside x 90–990, y 300–1600 (the profile grid crops to the centre 3:4, the Shorts player covers the bottom). Stack it: the words in the top third, the hero in the middle, the mascot low. A Short's cover is seen SMALL, about 200 px wide on the Shorts shelf, in search and on the channel grid, so go bolder than a video thumbnail: at most 2 words (200–240 px tall), the hero filling about half the frame, and the mascot smaller beside it. The words are the punch of the opening claim (\"IT'S BAIT\", \"ON PURPOSE\"), so the cover, the title and the first second all promise the same thing.",
       example: readFileSync(join(ROOT, "prompts", "cover-example.tsx"), "utf8").trim(),
     };
     // Story Shorts: the cover stars the video's own cast in colour (prompts/cover-story.md), checked like the scenes.
     const cast = castOf(state);
     try {
       // Opus: one or a few covers per video, and they decide the click.
-      const out = await runClaude({ model: OPUS, prompt: fill("cover", vars, note) + (cast.length ? fill("cover-story", { cast: castBlockOf(cast) }) : ""), schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code, cast.map((m) => m.name)).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))), signal });
+      const out = await runClaude({ model: OPUS, prompt: fill("cover", vars, note) + (cast.length ? fill("cover-story", { cast: castBlockOf(cast) }) : "") + (state.layout === "short" ? fill("cover-short", { scene: firstScene(state.id) }) : ""), schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code, cast.map((m) => m.name)).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))), signal });
       mkdirSync(dir(state.id, "covers"), { recursive: true });
       writeFileSync(f, out.code);
     } catch (e) {

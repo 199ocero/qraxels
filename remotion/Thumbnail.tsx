@@ -12,7 +12,7 @@ export type ThumbnailProps = { video: ExplainerProps; title: string; cover?: str
 
 // As long as the video, so renderStill can pick any of its frames.
 export const thumbnailMetadata: CalculateMetadataFunction<ThumbnailProps> = ({ props }) => ({
-  durationInFrames: Math.ceil(videoEnd(props.video.scenes, props.video.story) * FPS),
+  durationInFrames: Math.ceil(videoEnd(props.video.scenes, props.video.story || props.video.short) * FPS),
   ...(props.video.wide ? { width: WIDE.W, height: WIDE.H } : {}),
 });
 

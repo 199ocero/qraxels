@@ -93,7 +93,7 @@ const server = createServer(async (req, res) => {
         case "/api/topic": {
           const topic = String(b.topic ?? "").trim();
           if (!topic || topic.length > 200) return send(res, 400, { error: "topic must be 1-200 characters" });
-          const layout = LAYOUTS.find((l) => l === b.layout) ?? "explained";
+          const layout = LAYOUTS.find((l) => l === b.layout) ?? "short";
           return send(res, 200, office.newTopic(topic, layout));
         }
         case "/api/approve":

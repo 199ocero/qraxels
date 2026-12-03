@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Job } from "../office.ts";
 import { ROOT, dir, isStory, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
-import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, STORY_SECTIONS, ExplainedScript, StoryScript, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
+import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { rand, seedOf } from "../../remotion/mono.ts";
 
@@ -48,7 +48,7 @@ const lines = (s: Script) => s.beats.flatMap((b) => b.narration.split(/(?<=[.!?]
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9' ]/g, " ").split(/\s+/).filter(Boolean);
 // Every 5-word run in a text (the unit a copied line shows up as).
 export const runs = (t: string) => {
-  const w = norm(t);
+  const w = norm(t.replace(/\[[^\]]*\]/g, " ")); // [tags] aren't spoken, so they never make a run
   return new Set(w.slice(0, -4).map((_, i) => w.slice(i, i + 5).join(" ")));
 };
 
@@ -58,6 +58,45 @@ export function fullWave(secs: (string | undefined)[], all: readonly string[] = 
   return order.every((o, k) => o >= 0 && (!k || o >= order[k - 1])) && all.every((y) => secs.includes(y)) && secs.at(-1) === all.at(-1);
 }
 
+// Words and phrases that make a Short sound machine-written (user: "make the words simple, no AI slop words").
+export const SLOP = ["delve", "tapestry", "landscape", "navigate", "realm", "journey", "unlock", "unleash", "leverage", "harness", "elevate", "embark", "foster", "empower", "seamless", "robust", "crucial", "pivotal", "vital", "intricate", "myriad", "plethora", "testament", "beacon", "symphony", "vibrant", "bustling", "nestled", "ever-evolving", "game-changer", "transformative", "quietly", "silently", "in today's world", "it's important to note", "let's dive in", "here's the kicker", "buckle up", "the truth is", "little did you know"];
+// The banned words a narration uses (whole words, any ending: "navigates", "unlocked"), and "not just …, but" lines.
+export function sloppy(text: string): string[] {
+  const t = text.replace(/\[[^\]]*\]/g, " ").toLowerCase().replace(/[’‘]/g, "'"); // [tags] are voice direction
+  const hits = SLOP.filter((w) => new RegExp(`\\b${w.replace(/-/g, "[- ]")}(s|es|ed|d|ing|ly)?\\b`).test(t));
+  // A Short is a story, not a report: no research talk and no "the X effect: …" definitions.
+  const report = [/\bresearch(ers?)?\b/, /\bstud(y|ies)\b/, /\bsurveys?\b/, /\bexperts?\b/, /\baccording to\b/, /\bdata\b/, /\b\w+ effect\b/, /\d+(\.\d+)?\s?(%|percent)/].flatMap((r) => (r.test(t) ? [t.match(r)![0]] : []));
+  // Colons and semicolons mid-story read like a report ("the payday effect: you…"); the loop may end on "remember:".
+  const punct = /[;]|:(?!\s*$)/.test(t.trim()) ? ["a colon or semicolon mid-story"] : [];
+  return [...hits, ...(/\bnot just\b[^.!?]*\bbut\b/.test(t) ? ["not just …, but"] : []), ...report, ...punct];
+}
+
+// Three-word runs a narration says three or more times: a story that repeats itself instead of moving on.
+export function repeats(text: string): string[] {
+  const w = norm(text.replace(/\[[^\]]*\]/g, " "));
+  const seen = new Map<string, number>();
+  for (let i = 0; i + 3 <= w.length; i++) seen.set(w.slice(i, i + 3).join(" "), (seen.get(w.slice(i, i + 3).join(" ")) ?? 0) + 1);
+  return [...seen].filter(([, n]) => n >= 3).map(([k]) => k);
+}
+
+// A Short's first beat, in spoken words (~3.5 a second, measured on the oil Short): 12 words ≈ 3.4 s, the shortest full sentence that still holds both halves.
+const HOOK_MAX_WORDS = 12;
+// The reveal, the answer and the cut fit in the last ~8 s: the oil Short revealed at 35 s, ran 20 s more, and its
+// average view stopped at 37 s.
+export const PAYOFF_MAX_WORDS = 30;
+export const spoken = (t: string) => t.replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).length;
+
+// A story Short's reveal stays about its characters: "you"/"your" in the payoff (besides "You see" and quoted speech)
+// is the narrator turning to lecture the viewer.
+export function lecturesViewer(beats: { section?: string; narration: string }[]): boolean {
+  const payoff = beats.filter((b) => b.section === "payoff").map((b) => b.narration).join(" ");
+  const said = payoff.replace(/\[[^\]]*\]/g, " ").replace(/"[^"]*"|“[^”]*”/g, " ").replace(/\byou see\b/gi, " ");
+  return /\byou(r|'re|'ll|'ve)?\b/i.test(said);
+}
+
+// Openers viewers have learned to swipe past (swipe-ratio guide, 2026-12-03): the hook names who did it by what they are.
+export const genericHook = (t: string) => /^\W*(he|she|they|this (guy|man|woman|dude)|bro|you won'?t believe|imagine|what if|isn'?t it crazy)\b/i.test(t.replace(/\[[^\]]*\]/g, " ").trim());
+
 export const script: Job = async ({ state, note, activity, signal }) => {
   const past = pastMono(state, "script.json").slice(-8).map((p) => readJson<Script>(dir(p.id, "script.json")));
   const used = new Set(past.flatMap((p) => [...runs(p.beats.map((b) => b.narration).join(" "))]));
@@ -65,8 +104,8 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const n = pastMono(state, "state.json").length;
   const angle = state.layout === "built" ? BUILT_ANGLES[n % BUILT_ANGLES.length] : ANGLES[n % ANGLES.length];
   // Long videos are paced by their chapters instead of one section wave.
-  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
-  const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
+  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
+  const research = isStory(state.layout) || state.layout === "long" || state.layout === "short" ? await researched(state, activity, signal) : "";
   const write = (fix?: string) =>
     runClaude({
       model: OPUS,
@@ -74,6 +113,17 @@ export const script: Job = async ({ state, note, activity, signal }) => {
       schema: (schema as typeof Script).superRefine((x, ctx) => {
         const copied = [...runs(x.beats.map((b) => b.narration).join(" "))].filter((k) => used.has(k));
         if (copied.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these phrases repeat earlier videos; rewrite those lines with new words: ${copied.map((c) => `"${c}"`).join(", ")}` });
+        const slop = state.layout === "short" ? sloppy(x.beats.map((b) => b.narration).join(" ")) : [];
+        // The oil Short's 14-word hook finished its contradiction at 4 s; a third of viewers had swiped by then.
+        const hookWords = spoken(x.beats[0]?.narration ?? "");
+        if (state.layout === "short" && hookWords > HOOK_MAX_WORDS) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook is ${hookWords} words; cut it to ${HOOK_MAX_WORDS} or fewer so the whole contradiction is spoken in about 3 seconds` });
+        if (state.layout === "short" && genericHook(x.beats[0]?.narration ?? "")) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook opens on a generic "${x.beats[0].narration.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ")}"; open on who did it in one to three words you can picture ("An oil dealer…", "A broke ice farmer…")` });
+        const payoffWords = spoken(x.beats.filter((b) => b.section === "payoff").map((b) => b.narration).join(" "));
+        if (state.layout === "short" && payoffWords > PAYOFF_MAX_WORDS) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff is ${payoffWords} words; cut it to ${PAYOFF_MAX_WORDS} or fewer so the reveal, the answer and the cut land in the last few seconds and the Short loops` });
+        if (state.layout === "short" && lecturesViewer(x.beats)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff turns to the viewer ("you", "your"); keep the reveal about him and the people in the story, and let the viewer make the link themselves` });
+        const again = state.layout === "short" ? repeats(x.beats.map((b) => b.narration).join(" ")) : [];
+        if (again.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `the story repeats itself; say each thing once and use those words for something new that happens: ${again.map((w) => `"${w}"`).join(", ")}` });
+        if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
       }),
       onActivity: activity,
@@ -158,9 +208,10 @@ function verdictOf(id: string, claim: string): string {
 // Writes script.json plus the readable script.md; returns the spoken length in seconds.
 export function writeScript(id: string, s: Script): number {
   writeJson(dir(id, "script.json"), s);
-  const words = s.beats.map((b) => b.narration).join(" ").split(/\s+/).filter(Boolean).length;
+  const words = s.beats.map((b) => b.narration.replace(/\[[^\]]*\]/g, " ")).join(" ").split(/\s+/).filter(Boolean).length; // [tags] aren't spoken
   // Measured speaking rates: motivation is read fast, the calm styles at ~2.25 words/s with their pauses.
-  const secs = Math.round(words / (load(id).layout === "mono" ? 2.5 : 2.25));
+  const layout = load(id).layout;
+  const secs = Math.round(words / (layout === "mono" ? 2.5 : layout === "short" ? 3.8 : 2.25));
   writeFileSync(
     dir(id, "script.md"),
     [
@@ -230,7 +281,7 @@ export function calmIssues(scenes: { component: string; shot?: string }[], most 
   const out: string[] = [];
   const shots = scenes.flatMap((s) => (s.shot ? [normShot(s.shot)] : []));
   const missing = scenes.flatMap((s, i) => (s.shot ? [] : [i + 1]));
-  if (drawAll && missing.length) out.push(`every scene is drawn as a 3D world, so every scene needs a shot; these have none: ${missing.join(", ")}`);
+  if (drawAll && missing.length) out.push(`every scene is drawn fresh, so every scene needs a shot; these have none: ${missing.join(", ")}`);
   const dup = shots.filter((x, i) => shots.indexOf(x) !== i);
   if (dup.length) out.push(`these shots repeat; every scene needs its own picture: ${[...new Set(dup)].map((d) => `"${d.slice(0, 60)}"`).join(", ")}`);
   const lib = scenes.filter((s) => !s.shot).map((s) => s.component);
@@ -408,9 +459,13 @@ const libraryScenes: Job = async ({ state, note, activity, signal }) => {
   const recentText = [recent.length ? `Scene orders of the last videos (don't follow the same order):\n${recent.join("\n")}\n` : "", calm && shown.size ? `Shown in the last video (avoid these when another picture works): ${[...shown].join(", ")}\n` : ""].join("");
   // A "built" video's pictures come from its subject (the structure, its parts and tools), never a fixed rotation.
   const built = state.layout === "built";
+  // A Short's pictures come from its topic too: the hook's object opens it, and the loop leads back to it.
+  const short = state.layout === "short";
   const pal = paletteFor(pastMono(state, "state.json").length, seedOf(state.id));
   const palette = built
     ? `This video's look: open on the structure or object itself and end on it finished or still standing. Prefer the history and engineering pictures; use a Timeline when the script moves through dates. Workout scenes (${GYM.join(", ")}): none.\n`
+    : short
+    ? `This video's look: open on the hook's object, big and already moving, and end one step before that first picture so the loop is seamless. Workout scenes (${GYM.join(", ")}): none.\n`
     : `This video's look (so it doesn't cut like the last ones):\n- FIRST scene: ${pal.open}\n- LAST scene: ${pal.close}\n- Feature at least 4 of: ${pal.featured.join(", ")}\n- Workout scenes (${GYM.join(", ")}): at most 2 in the whole video.\n`;
   const vars = { topic: state.topic, script: JSON.stringify(s, null, 1), palette, components: componentsFor(readFileSync(join(ROOT, "prompts", "components.md"), "utf8"), state.layout), recent: recentText };
   const out = state.layout === "long" ? await longScenes(s, vars, pal, note, activity, signal) : await runClaude({
@@ -419,9 +474,13 @@ const libraryScenes: Job = async ({ state, note, activity, signal }) => {
     schema: Scenes.superRefine((x, ctx) => {
       const c = x.scenes.map((y) => y.component);
       const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["scenes"], message });
-      if (calm) calmIssues(x.scenes, 2, true).forEach(bad);
-      if (built) {
+      // A Short changes picture every phrase (18–28 scenes), so its fallback pictures may come back a third time.
+      if (calm) calmIssues(x.scenes, short ? 3 : 2, true).forEach(bad);
+      if (built || short) {
         if (c.some((y) => GYM.includes(y))) bad(`no workout scenes (${GYM.join(", ")})`);
+        if (short && x.scenes.at(-1)!.purpose !== "outro") bad("the last scene's purpose is outro");
+        if (short && !x.scenes[0].headline) bad("the first scene needs a headline (2–4 words stating the contradiction)");
+        if (x.scenes.slice(1).some((y) => y.headline)) bad("only the first scene has a headline");
         return;
       }
       if (c[0] !== pal.open) bad(`the first scene must be ${pal.open}`);

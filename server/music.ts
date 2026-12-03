@@ -9,7 +9,7 @@ import type { Track } from "../remotion/mono.ts";
 export const MUSIC_DIR = join(ROOT, "public", "sound", "music");
 const AUDIO = /\.(mp3|wav|ogg|flac)$/i;
 // Explainers use the calm tracks; story Shorts ("explained") their own playful/tense ones in story/.
-export const musicDirFor = (layout: Layout) => (layout === "mono" ? MUSIC_DIR : join(MUSIC_DIR, isStory(layout) ? "story" : "calm"));
+export const musicDirFor = (layout: Layout) => (layout === "mono" ? MUSIC_DIR : join(MUSIC_DIR, isStory(layout) || layout === "short" ? "story" : "calm"));
 export const musicFiles = (d: string) => (existsSync(d) ? readdirSync(d).filter((f) => AUDIO.test(f)).sort() : []);
 
 type Info = { size: number; mtime: number; bpm: number; downbeat: number; drop: number | null; duration: number; level: number; mid: number; start: number };
@@ -17,6 +17,7 @@ export type RunFn = (args: string[]) => Promise<string>;
 
 // MONO_MUSIC: unset/"auto" = rotate through the folder, a file name = always that track, "off" = no music (add a sound in TikTok).
 export const CRUSHED = -8;
+export const BURIED = -10;
 
 // `served` is where the page loads the folder from (public/ is the web root).
 export async function musicLibrary(run: RunFn, dir = MUSIC_DIR, pick = process.env.MONO_MUSIC, served = "sound/music"): Promise<Track[]> {
@@ -35,9 +36,14 @@ export async function musicLibrary(run: RunFn, dir = MUSIC_DIR, pick = process.e
   // A track whose loud part sits above CRUSHED dBFS RMS was limited until it clipped (drift-phonk.mp3: -6.7, thousands
   // of samples over full scale); that built-in distortion is plainly audible under a voice once the music is up after
   // the drop. It's left out of the rotation; naming it in MONO_MUSIC still uses it.
-  const auto = files.filter((f) => cache[f].level <= CRUSHED);
+  // A track with under BURIED dB of its power in 1-4 kHz is mostly bass: the mixer levels it by its whole power, so its
+  // audible part ends up buried under the voice, and phones don't play the bass (the first qraxels-theme.mp3, mid -12.2:
+  // "I can't hear the background music", 2026-12-03). Left out of the rotation and refused when named.
+  const auto = files.filter((f) => cache[f].level <= CRUSHED && cache[f].mid >= BURIED);
   const chosen = pick && pick !== "auto" ? files.filter((f) => f === pick) : auto;
   if (pick && pick !== "auto" && !chosen.length) throw new Error(`${pick} is set as the music but there's no such file in ${relative(ROOT, dir)}/`);
+  if (chosen.length === 1 && cache[chosen[0]].mid < BURIED)
+    throw new Error(`${chosen[0]} is mostly bass (mid ${cache[chosen[0]].mid} dB, needs ${BURIED} or more), so it can't be heard under the voice on a phone. Brighten it: ffmpeg -i in.mp3 -af "highpass=f=80,lowshelf=f=220:g=-7,equalizer=f=2200:width_type=o:width=2:g=9,highshelf=f=6000:g=2,alimiter=limit=0.89" out.mp3`);
   return chosen.map((f) => ({
     src: `${served}/${f}`,
     drop: cache[f].drop,

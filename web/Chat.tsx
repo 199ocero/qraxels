@@ -149,7 +149,7 @@ function Message({ m, last, onOpen }: { m: ChatMsg; last: boolean; onOpen: (id: 
 export function Chat({ project, setProject, onOpen }: { project: string | null; setProject: (id: string | null) => void; onOpen: (id: string) => void }) {
   useSyncExternalStore(subscribe, getVersion);
   const [topic, setTopic] = useState("");
-  const [layout, setLayout] = useState("explained");
+  const [layout, setLayout] = useState("short");
   const [error, setError] = useState("");
   const [ideas, setIdeas] = useState<Pitch["ideas"]>([]);
   const [pitching, setPitching] = useState(false);
@@ -224,6 +224,7 @@ export function Chat({ project, setProject, onOpen }: { project: string | null; 
       <form onSubmit={send}>
         {error && <p className="error">{error}</p>}
         <select value={layout} onChange={(e) => setLayout(e.target.value)} aria-label="Video style">
+          <option value="short">Short · B&amp;W money story (&lt;60s)</option>
           <option value="explained">Story Short (vertical)</option>
           <option value="blender">Blender Short (stick figures)</option>
           <option value="mono">Motivation</option>

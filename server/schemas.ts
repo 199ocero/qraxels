@@ -8,6 +8,9 @@ export const EXPLAINED_SECTIONS = ["hook", "context", "idea", "example", "how", 
 // Explained Shorts are told as one story (prompts/script-explained.md); "built" videos keep EXPLAINED_SECTIONS.
 // It ends on the payoff, cut off mid-sentence so the Short loops: the story shows the idea, nobody lectures it.
 export const STORY_SECTIONS = ["hook", "stakes", "doubt", "clues", "payoff"] as const;
+// Shorts (prompts/script-short.md), told with the method of the RicksClips samples the user gave (2026-12-03): a crazy-
+// looking action, the stakes, the doubters, the clues, and the payoff that explains it, cut off so it loops.
+export const SHORT_SECTIONS = ["hook", "stakes", "doubt", "clues", "payoff"] as const;
 
 // Story Shorts' cast (prompts/script-explained.md): each named character's look, picked from fixed lists so every
 // scene draws them the same (the toy figure, remotion/components/Figure3D.tsx toyRig; user-approved 2026-11-27).
@@ -55,11 +58,11 @@ export const ScriptShape = z.object({
   // section: where the beat sits in the speech's wave (prompts/script-mono.md). Optional here so older and
   // hand-edited scripts still load; the script job requires it.
   // chapter: long videos only, the title of the chapter this beat belongs to (consecutive beats share it).
-  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1) })).min(4).max(80),
+  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1) })).min(4).max(80),
   flagged_claims: z.array(z.string()),
   // Story Shorts only: every named character's look (required there, see StoryScript).
   cast: z.array(CastMember).max(4).optional(),
-  estimated_seconds: z.number().min(55).max(720),
+  estimated_seconds: z.number().min(25).max(720),
 });
 // The model's own estimate is unreliable; count words so the video lands at the style's length.
 const scriptOf = (min: number, max: number, secs: string) =>
@@ -73,6 +76,9 @@ const scriptOf = (min: number, max: number, secs: string) =>
 export const Script = scriptOf(240, 320, "90–120");
 // Explained and built: read calmly with pauses at ~2.25 words/s (measured), so 210–270 words fill 95–120 s.
 export const ExplainedScript = scriptOf(210, 270, "95–120");
+// Shorts: a story in full sentences, one v4 take sped up 1.25x. Measured ~3.8 words/s (228 words read in 60.1 s), so
+// 130–170 words is ~34–45 s: the 59 s oil Short averaged 37 s watched and never looped (2026-12-03).
+export const ShortScript = scriptOf(130, 170, "34–45");
 // Story Shorts: told fast (~3.3 words/s like the reference channel, short pauses), 200–240 words is 60–75 s.
 export const StoryScript = scriptOf(200, 240, "60–75").superRefine((s, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["cast"], message });
@@ -236,6 +242,9 @@ export const Scene = z
     pause_after: z.number().min(0).max(1.5).default(0.3),
     // Motivation style: the word that gets a hit (punch + flash + shake), a scene sound, a camera move.
     hit: z.string().max(30).optional(),
+    // Shorts, first scene only: 2–4 words held on screen for the first HEADLINE_SECS in place of the word captions,
+    // so the contradiction reads before anyone swipes (the oil Short opened on "HE", "GIANT"; user, 2026-12-03).
+    headline: z.string().min(1).max(24).optional(),
     sfx: z.enum(SCENE_SFX).optional(),
     camera: z.enum(CAMERAS).optional(),
     // How the line is delivered: the music and effects dip under calm and quiet lines (remotion/mono.ts ENERGY_DB).
@@ -306,14 +315,15 @@ export type Research = z.infer<typeof Research>;
 export const CoverCheck = z.object({ ok: z.boolean(), note: z.string() });
 
 // Topic ideas for the channel (prompts/pitch.md), each already packaged with its title and opening line.
-export const SERIES = ["How it makes money", "Why it costs more", "Money news"] as const;
+// Shorts are true money stories with big stakes, told the RicksClips way (user, 2026-12-03).
+export const SERIES = ["Cons & scams", "Heists & bluffs", "Big bets", "Clever business"] as const;
 export const Pitch = z.object({
   ideas: z.array(z.object({
     title: z.string().min(1).max(70),
     hook: z.string().min(1),
     series: z.enum(SERIES),
     why_now: z.string().min(1),
-    layout: z.enum(["explained", "long"]),
+    layout: z.enum(["short", "long"]),
   })).min(5).max(10),
 });
 export type Pitch = z.infer<typeof Pitch>;

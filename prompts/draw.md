@@ -64,7 +64,7 @@ Props: `p` (the scene's props; pass it to Frame), `t` (theme), `dur` (scene leng
 
 - Black and white only: fills #000, #1a1a1a, #262626, #2a2a2a, #3a3a3a, #555; lines #777, #999, #bbb, #ccc, #ddd, #fff. Strokes 4–8 px with round caps and joins. The background is already drawn behind you: don't paint over the whole frame.
 - One clear subject that fills at least half the stage, readable on a phone at a glance. Bold, simple shapes and silhouettes, like the examples: no tiny details, no photo-realism, no faces.
-- Exactly one thing glows (`filter="url(#glow)"`): the detail the line is about.
+- Exactly one thing glows (`filter="url(#glow)"`): the detail the line is about. Never put the glow on a perfectly straight vertical or horizontal line (`M x y V …`, `<line>` with equal x or y): the browser sizes the glow from the shape's width, which is zero there, so the whole line vanishes. Draw a stick, pole or rod as a thin `<rect>` instead.
 - Something visibly moves the whole time (walking, hauling, pouring, a gauge needle, a ramp growing, a crack spreading), and the line's key change lands on its word (use `w`). It should feel finished by about 90% of `dur`.
 - Text: at most two short SVG labels (a number, a name; 40+ px, font.impact). The narration is already captioned above, so never write sentences.
 - Deterministic: every frame is a pure function of `useCurrentFrame()`. No Math.random, Date, state, effects, timers or fetch. Pseudo-random scatter: `(i * 97) % 300`.

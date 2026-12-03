@@ -106,7 +106,7 @@ export function measure(pcm: Int16Array, rate: number) {
 }
 
 // Makes each sound the drawings asked for that the library lacks with ElevenLabs sound effects (a few seconds each,
-// ~$0.002 per second); returns what it couldn't make. Beds are 20 s loops. Kept in the library, so later videos reuse them.
+// ~$0.002 per second); returns what it couldn't make. Beds are 20 s loops, spots 2 s. Kept in the library, so later videos reuse them.
 export async function sourceSounds(needs: Need[], activity: (l: string) => void, signal?: AbortSignal): Promise<string[]> {
   const have = library();
   const todo = [...new Map(needs.filter((n) => !have[n.id]).map((n) => [n.id, n])).values()];
@@ -122,7 +122,7 @@ export async function sourceSounds(needs: Need[], activity: (l: string) => void,
         method: "POST",
         signal,
         headers: { "xi-api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({ text: n.desc, prompt_influence: 0.5, ...(n.kind === "bed" ? { loop: true, duration_seconds: 20 } : {}) }),
+        body: JSON.stringify({ text: n.desc, prompt_influence: 0.5, ...(n.kind === "bed" ? { loop: true, duration_seconds: 20 } : { duration_seconds: 2 }) }),
       });
       if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const mp3 = join(tmp, "sfx.mp3");

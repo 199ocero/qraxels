@@ -50,7 +50,7 @@ export const propsOf = (v: VoicedScenes, id: string, tracks: Track[] = [], layou
   // An explainer plays its track from the top (a slow intro suits it) instead of jumping to the full beat.
   const music = found && calm ? { ...found, start: 0 } : found;
   // null, not a missing key: Remotion merges input props over the composition's defaults, and the fixture has music.
-  const props: ExplainerProps = { scenes: v.scenes, words: v.words, audio: v.audio, seed: seedOf(id), music: music ?? null, calm, story: layout === "explained", drawn: drawnOf(id, v.scenes.length), sounds: calm ? playable() : {} };
+  const props: ExplainerProps = { scenes: v.scenes, words: v.words, audio: v.audio, seed: seedOf(id), music: music ?? null, calm, story: layout === "explained", short: layout === "short", drawn: drawnOf(id, v.scenes.length), sounds: calm ? playable() : {} };
   if (layout === "explained" && existsSync(dir(id, "script.json"))) props.cast = castLooks(readJson<Script>(dir(id, "script.json")).cast);
   // Blender Shorts: the picture is the Blender render; the scenes' own sounds come from their scene files.
   if (layout === "blender") Object.assign(props, { story: true, drawn: [], blenderVideo: "blender.mp4", blenderSounds: bakeOf(id).sounds });
@@ -64,12 +64,14 @@ export const propsOf = (v: VoicedScenes, id: string, tracks: Track[] = [], layou
 };
 // Explainers rotate through the calm tracks in public/sound/music/calm/; EXPLAINED_MUSIC picks one file there, or "off".
 // A track picked for this project (state.music, from the video gate) wins over the .env setting.
+// Shorts all play one channel theme: STORY_MUSIC in .env names it (user, 2026-12-03: one music, never picked per video).
 export const tracksFor = (activity: (l: string) => void, state: State) => {
   activity("checking the music folder");
   const calm = state.layout !== "mono";
   const run_ = (args: string[]) => run("uv", args);
-  // Story Shorts rotate through story/ (STORY_MUSIC pins one); EXPLAINED_MUSIC names a calm track, so it never applies there.
-  const pick = isStory(state.layout) ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
+  // Story Shorts and money-story Shorts rotate through story/ (STORY_MUSIC pins one); the calm "corporate" tracks were wrong
+  // for a con story (user, 2026-12-03). EXPLAINED_MUSIC names a calm track, so it never applies there.
+  const pick = isStory(state.layout) || state.layout === "short" ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
   return musicLibrary(run_, musicDirFor(state.layout), state.music ?? pick, relative(join(ROOT, "public"), musicDirFor(state.layout)));
 };
 
@@ -483,17 +485,19 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
     // renderStill hands the component composition.props, not inputProps: each cover/title needs its own props here,
     // or every thumbnail renders the first one. Size depends only on `video`, so the rest of the composition holds.
     const withProps = (props: ThumbnailProps) => ({ ...composition, props });
-    // A cover at the size a phone shows it (360 px wide): Sonnet looks at it there, and it's redrawn once with what
-    // didn't read. Only this video's covers; the chapter Shorts' covers aren't checked.
+    // A cover at the size a phone shows it (360 px wide; a Short's cover ~200 px, on the Shorts shelf and the channel
+    // grid): Sonnet looks at it there, and it's redrawn once with what didn't read. Only this video's covers; the
+    // chapter Shorts' covers aren't checked.
+    const px = video.wide ? 360 : 200;
     const atPhoneSize = async (name: string, t: string, c: string, others = ""): Promise<string> => {
       const small = `covers/${name}-phone.jpeg`;
       try {
-        await renderStill({ serveUrl, composition: withProps({ video, title: t, cover: c }), chromiumOptions, envVariables, frame: 0, output: dir(state.id, small), imageFormat: "jpeg", jpegQuality: 90, scale: 360 / composition.width });
+        await renderStill({ serveUrl, composition: withProps({ video, title: t, cover: c }), chromiumOptions, envVariables, frame: 0, output: dir(state.id, small), imageFormat: "jpeg", jpegQuality: 90, scale: px / composition.width });
         activity(`checking ${name === "video" ? "the thumbnail" : name} at phone size`);
-        const check = await runClaude({ model: SONNET, prompt: fill("cover-check", { file: small, title: t, px: "360", colour: video.story ? "- anything besides the characters and the one hero object is in colour (the background, rays and words must be black, white and greys)." : "- there is any colour: it must be black, white and greys only." }), schema: CoverCheck, tools: ["Read"], cwd: dir(state.id), signal });
+        const check = await runClaude({ model: SONNET, prompt: fill("cover-check", { file: small, title: t, px: String(px), colour: video.story ? "- anything besides the characters and the one hero object is in colour (the background, rays and words must be black, white and greys)." : state.layout === "short" ? "- anything besides the glowing money substance (water, oil, gold or cash) is in colour, or that glow isn't the brightest thing that reads first.\n(This cover has no words on purpose: never ask for any.)" : "- there is any colour: it must be black, white and greys only." }), schema: CoverCheck, tools: ["Read"], cwd: dir(state.id), signal });
         if (check.ok) return c;
         activity(`redrawing: ${check.note.slice(0, 60)}`);
-        return (await drawCover(state, name, t, lines, !!video.wide, signal, others, `At phone size (360 px wide) your last cover didn't read: ${check.note}`)) ?? c;
+        return (await drawCover(state, name, t, lines, !!video.wide, signal, others, `At phone size (${px} px wide) your last cover didn't read: ${check.note}`)) ?? c;
       } catch (e) {
         if (signal.aborted) throw e;
         return c; // the check is a bonus: if it can't run, the cover ships as drawn

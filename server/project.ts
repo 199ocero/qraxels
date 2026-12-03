@@ -19,7 +19,9 @@ export const gateAfter = (step: Step, layout: Layout): Gate | undefined => (layo
 // "long" is a 16:9 explained video of 8–10 minutes in chapters (prompts/script-long.md), shown split screen.
 // "blender" is a story Short rendered in Blender (blender/): stick-figure cast in a real-looking world, told with the
 // Ricks Clips method (prompts/script-blender.md); it shares the story Shorts' one-take voice and story music.
-export const LAYOUTS = ["explained", "mono", "built", "long", "blender"] as const;
+// "short" is a vertical true money story under 60 s (prompts/script-short.md), flat 2D black and white: a crazy-looking
+// move, the doubters, the payoff, eased camera moves, and a cut on the last word so it loops.
+export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 // Story Shorts: told as one story in one ElevenLabs take, with the story music and a named cast.
 export const isStory = (layout: Layout) => layout === "explained" || layout === "blender";

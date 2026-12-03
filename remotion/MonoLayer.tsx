@@ -3,7 +3,7 @@ import { Audio } from "@remotion/media";
 import { useContext, useMemo } from "react";
 import type { Scene, Word } from "../server/schemas.ts";
 import { Canvas, FPS, SAFE, font } from "./theme.ts";
-import { ENERGY_DB, XFADE, cameraFor, censor, dropAt, focusFor, hitTimes, mirrorFor, shotAt, musicGains, musicPieces, musicSegments, musicWave, pulseAt, sfxCues, transitionFor, type LibEntry, type SceneSound, type Segment, type Track } from "./mono.ts";
+import { ENERGY_DB, SHORT_BED_DB, XFADE, cameraFor, censor, dropAt, focusFor, hitTimes, mirrorFor, shotAt, musicGains, musicPieces, musicSegments, musicWave, pulseAt, sfxCues, transitionFor, type LibEntry, type SceneSound, type Segment, type Track } from "./mono.ts";
 import { Mirror, Pin } from "./components/Mono.tsx";
 import { FilmLook, FxLayer } from "./MonoFx.tsx";
 
@@ -15,19 +15,20 @@ const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9$%]/g, "");
 // Per scene: a camera move across its whole length, an entrance, and a zoom-through into the next cut.
 // The focus moves (focus, reveal, track, swing, punch, dutch; mono.ts shotAt) frame the scene's key detail, smear in the
 // direction they move (a directional blur from the camera's speed), and dim everything around the detail.
-export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, story = false, children }: { i: number; s: Scene; dur: number; seed?: number; hit?: number; calm?: boolean; story?: boolean; children: React.ReactNode }) {
+export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, story = false, short = false, children }: { i: number; s: Scene; dur: number; seed?: number; hit?: number; calm?: boolean; story?: boolean; short?: boolean; children: React.ReactNode }) {
   const f = useCurrentFrame();
   const { W, H } = useContext(Canvas);
   // On the wide canvas the moves travel further, so they read on a big screen; library focus points are vertical-only.
   const wide = W > H;
-  const p = Easing.inOut(Easing.sin)(Math.min(1, f / dur));
+  // Shorts ease in and out harder (cubic), so each move starts and lands visibly.
+  const p = (short ? Easing.inOut(Easing.cubic) : Easing.inOut(Easing.sin))(Math.min(1, f / dur));
   const dir = i % 2 ? 1 : -1;
-  const kind = cameraFor(i, s, seed, calm);
+  const kind = cameraFor(i, s, seed, calm, short);
   const mirrored = mirrorFor(i, s, seed);
   const focus: [number, number] = wide ? [W / 2, H / 2] : focusFor(s.component, mirrored);
   const shot = shotAt(kind, f, dur, focus, hit, dir, [W, H]);
   const prev = shotAt(kind, f - 1, dur, focus, hit, dir, [W, H]);
-  const [zoom, slide, rise] = wide ? [0.18, 120, 70] : [0.1, 30, 50];
+  const [zoom, slide, rise] = wide ? [0.18, 120, 70] : short ? [0.18, 40, 60] : [0.1, 30, 50];
   // Simple moves as [transform, its inverse] (both about the frame's centre); the inverse pins labels in place.
   const hx = Math.sin(f / 7) * 7 + Math.sin(f / 13) * 5, hy = Math.cos(f / 9) * 6, hr = Math.sin(f / 11) * 0.6;
   const moves: Record<string, [string, string]> = {
@@ -46,13 +47,16 @@ export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, story = fals
   const [vx, vy] = shot && prev && !calm ? [(shot.cx - prev.cx) * shot.z, (shot.cy - prev.cy) * shot.z] : [0, 0];
   const vz = shot && prev && !calm ? Math.abs(shot.z - prev.z) * 900 : 0;
   const tr = transitionFor(i, s, seed, calm, story);
-  const e = interpolate(f, [0, tr === "fade" ? 14 : 7], [0, 1], {
+  // A Short opens on a full frame (no fade from black) and cuts on with a quick push instead of a slow fade.
+  const e = short && i === 0 ? 1 : interpolate(f, [0, short ? 9 : tr === "fade" ? 14 : 7], [0, 1], {
     ...clamp,
     easing: Easing.out(Easing.cubic),
   });
+  // Shorts: the camera punches in a little as the scene's hit word lands, and holds there.
+  const punch = short && hit !== undefined ? 0.07 * Easing.out(Easing.cubic)(Math.min(1, Math.max(0, (f - hit) / 6))) : 0;
   // The zoom-through into the next cut; a calm video just fades scene to scene.
   const x = calm ? 0 : interpolate(f, [dur - 4, dur], [0, 1], clamp) ** 2;
-  const enter = tr === "zoom" ? `scale(${1 + 0.4 * (1 - e)})` : tr === "whip" ? `translateX(${-dir * 520 * (1 - e)}px)` : tr === "fade" ? `scale(${1 + 0.03 * (1 - e)})` : `scale(${1 + 0.12 * (1 - e)})`;
+  const enter = short ? `scale(${1 + 0.1 * (1 - e)})` : tr === "zoom" ? `scale(${1 + 0.4 * (1 - e)})` : tr === "whip" ? `translateX(${-dir * 520 * (1 - e)}px)` : tr === "fade" ? `scale(${1 + 0.03 * (1 - e)})` : `scale(${1 + 0.12 * (1 - e)})`;
   const blur = (tr === "zoom" ? 16 * (1 - e) : 0) + 10 * x + Math.min(3, vz * 0.25);
   const bx = Math.min(48, (tr === "whip" ? 50 * (1 - e) : 0) + Math.abs(vx) * 0.55);
   const by = Math.min(48, Math.abs(vy) * 0.55);
@@ -64,7 +68,7 @@ export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, story = fals
   const sx = shot ? W / 2 + (focus[0] - shot.cx) * shot.z : W / 2;
   const sy = shot ? H / 2 + (focus[1] - shot.cy) * shot.z : H / 2;
   const body = (
-    <AbsoluteFill style={{ transform: `${enter} scale(${1 + 0.12 * x})`, filter, opacity: tr === "fade" ? e : undefined }}>
+    <AbsoluteFill style={{ transform: `${enter} scale(${(1 + 0.12 * x) * (1 + punch)})`, filter, opacity: tr === "fade" && !short ? e : undefined }}>
       <AbsoluteFill style={{ transform: cam, transformOrigin: shot ? "0 0" : undefined }}>
         <Mirror.Provider value={mirrored}>
           <Pin.Provider value={shot ? `translate(${shot.cx}px, ${shot.cy}px) scale(${1 / shot.z}) rotate(${-shot.rot}deg) translate(${-W / 2}px, ${-H / 2}px)` : unsimple && `translate(${W / 2}px, ${H / 2}px) ${unsimple} translate(${-W / 2}px, ${-H / 2}px)`}>{children}</Pin.Provider>
@@ -109,7 +113,7 @@ export function MonoFrame({ i, s, dur, seed = 0, hit, calm = false, story = fals
 
 // Whole frame: beat pulse (harder after the drop), shake + zoom + flash on hits, grain and vignette.
 // calm (explainers): no beat pulse, no shake/flash/zoom blur on hits, no effect transitions.
-export function MonoMotion({ scenes, words, music, seed = 0, calm = false, children }: { scenes: Scene[]; words: Word[]; music?: Track; seed?: number; calm?: boolean; children: React.ReactNode }) {
+export function MonoMotion({ scenes, words, music, seed = 0, calm = false, short = false, children }: { scenes: Scene[]; words: Word[]; music?: Track; seed?: number; calm?: boolean; short?: boolean; children: React.ReactNode }) {
   const f = useCurrentFrame();
   const t = f / FPS;
   const drop = useMemo(() => dropAt(scenes), [scenes]);
@@ -141,7 +145,7 @@ export function MonoMotion({ scenes, words, music, seed = 0, calm = false, child
           {children}
         </FxLayer>
       </AbsoluteFill>
-      <FilmLook seed={seed} />
+      {!short && <FilmLook seed={seed} />}{/* story Shorts: the scanlines read as horizontal lines across the cartoon (user, 2026-12-03) */}
       {flash > 0.01 && <AbsoluteFill style={{ background: "#fff", opacity: flash }} />}
       <svg
         viewBox="0 0 360 640"
@@ -171,7 +175,7 @@ export function MonoMotion({ scenes, words, music, seed = 0, calm = false, child
 
 // Three words at a time, each slamming in as it's spoken; the scene's hit word is inverted.
 // story: 1–2 words at a time over the middle of the picture, smaller and outlined (the story Shorts' look).
-export function MonoCaptions({ words, scenes, music, calm = false, story = false }: { words: Word[]; scenes: Scene[]; music?: Track; calm?: boolean; story?: boolean }) {
+export function MonoCaptions({ words, scenes, music, calm = false, story = false, drawn = [] }: { words: Word[]; scenes: Scene[]; music?: Track; calm?: boolean; story?: boolean; drawn?: (string | null)[] }) {
   const now = useCurrentFrame() / FPS;
   const hgt = useContext(Canvas).H;
   const groups = useMemo(() => {
@@ -184,9 +188,12 @@ export function MonoCaptions({ words, scenes, music, calm = false, story = false
     return out;
   }, [words, story]);
   const drop = useMemo(() => dropAt(scenes), [scenes]);
+  const head = scenes[0]?.headline;
+  if (head && now < HEADLINE_SECS) return <Headline text={head} hgt={hgt} />;
   const g = groups.find((x, i) => now >= x[0].start - 0.03 && now < (groups[i + 1]?.[0].start ?? x.at(-1)!.end + 0.4));
   const scene = g && scenes[g[0].scene];
-  if (!g || !scene || scene.component === "Callout" || scene.component === "BigWord") return null;
+  // A word card shows its own words, unless a drawing replaced it.
+  if (!g || !scene || ((scene.component === "Callout" || scene.component === "BigWord") && !drawn[g[0].scene])) return null;
   const hit = scene.hit ? norm(scene.hit.split(" ")[0]) : "";
   const beat = music && !calm ? pulseAt(music, drop, now).k : 0;
   // A long group shrinks to stay on one line: two lines reach down onto the scene's label.
@@ -224,7 +231,9 @@ export function MonoCaptions({ words, scenes, music, calm = false, story = false
               background: on ? "#fff" : undefined,
               padding: on ? "0 14px" : undefined,
               opacity: Math.min(1, k * 2),
-              transform: `scale(${1.7 - 0.7 * k}) rotate(${tilt * (1 - k)}deg)`,
+              // Grows into place (with a little overshoot) rather than shrinking from 1.7x: the big entrance covered the
+              // word before it, so frames read "ITSROTISSERIE", "YOU ALSONEED".
+              transform: `scale(${0.6 + 0.4 * k}) rotate(${tilt * (1 - k)}deg)`,
               textShadow: on ? undefined : "0 0 24px rgba(255,255,255,0.3), 0 6px 0 rgba(0,0,0,0.85)",
               WebkitTextStroke: story && !on ? "6px #000" : undefined,
               paintOrder: "stroke fill",
@@ -235,6 +244,20 @@ export function MonoCaptions({ words, scenes, music, calm = false, story = false
           </span>
         );
       })}
+    </div>
+  );
+}
+
+const HEADLINE_SECS = 1.6;
+
+// The first scene's headline, full size on frame one (no entrance: a swipe decision doesn't wait for it), inverted
+// like a hit word so it reads as the title of what's happening.
+function Headline({ text, hgt }: { text: string; hgt: number }) {
+  return (
+    <div style={{ position: "absolute", left: SAFE.side - 30, right: SAFE.side - 30, top: SAFE.top + 10, minHeight: 250, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", maxHeight: hgt * 0.25 }}>
+      <span style={{ font: `400 ${text.length > 14 ? 104 : 124}px/1.05 ${font.impact}`, color: "#000", background: "#fff", padding: "4px 20px", boxShadow: "0 0 40px rgba(255,255,255,0.6)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
+        {censor(text).toUpperCase()}
+      </span>
     </div>
   );
 }
@@ -260,7 +283,7 @@ function MonoMusic({ segments, volume }: { segments: Segment[]; volume: (videoFr
 }
 
 // Music plus every cue. Without a track (MONO_MUSIC=off) only the effects play, so a sound can be added inside TikTok.
-export function MonoSound({ track, tracks = [], scenes, words, end, seed = 0, calm = false, drawn = [], lib = {}, logCues = false }: { track?: Track; tracks?: Track[]; scenes: Scene[]; words: Word[]; end: number; seed?: number; calm?: boolean; drawn?: (SceneSound[] | null)[]; lib?: Record<string, LibEntry>; logCues?: boolean }) {
+export function MonoSound({ track, tracks = [], scenes, words, end, seed = 0, calm = false, drawn = [], lib = {}, logCues = false, short = false }: { track?: Track; tracks?: Track[]; scenes: Scene[]; words: Word[]; end: number; seed?: number; calm?: boolean; drawn?: (SceneSound[] | null)[]; lib?: Record<string, LibEntry>; logCues?: boolean; short?: boolean }) {
   const drop = useMemo(() => dropAt(scenes), [scenes]);
   const cues = useMemo(() => {
     const c = sfxCues(scenes, words, seed, calm, drawn, lib);
@@ -292,7 +315,7 @@ export function MonoSound({ track, tracks = [], scenes, words, end, seed = 0, ca
   };
   // Levels are per track: each is measured on its own (musicGains).
   const volume = (vf: number, tr: Track) => {
-    const g = musicGains(tr);
+    const g = musicGains(tr, short ? SHORT_BED_DB : 0);
     return interpolate(gap(vf / FPS), [0.05, 0.5], [g.under * duck(vf / FPS), g.pause], clamp) * interpolate(vf / FPS, wt, wg, clamp) * interpolate(vf, [0, 8, total - 2.5 * FPS, total], [0, 1, 1, 0], clamp);
   };
   const segments = useMemo(() => musicSegments(track, tracks, scenes, end), [track, tracks, scenes, end]);
@@ -300,11 +323,12 @@ export function MonoSound({ track, tracks = [], scenes, words, end, seed = 0, ca
     <>
       <MonoMusic segments={segments} volume={volume} />
       {cues.map((c, i) => {
+        // A cue with a length loops (a bed) or, with a mark (a spot sound), is cut there with the fade-out.
         // Beds shorter than their 8-in / 10-out fades (a cheer over a scene's last moment) need room for both: 20 frames.
         const len = c.dur ? Math.max(20, Math.round(c.dur * FPS)) : undefined;
         return (
           <Sequence key={i} from={Math.round(c.at * FPS)} durationInFrames={len} name={`sfx ${c.src.split("/").pop()}`}>
-            <Audio src={staticFile(c.src)} loop={!!len} volume={len ? (fr) => c.volume * interpolate(fr, [0, 8, len - 10, len], [0, 1, 1, 0], clamp) : c.volume} />
+            <Audio src={staticFile(c.src)} loop={!!len && c.mark === undefined} volume={len ? (fr) => c.volume * interpolate(fr, [0, 8, len - 10, len], [0, 1, 1, 0], clamp) : c.volume} />
           </Sequence>
         );
       })}

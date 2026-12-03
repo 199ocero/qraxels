@@ -54,8 +54,11 @@ export const VOICE_LEVEL = -20;
 // in 1-4 kHz (where words are understood) masks the voice, so it ducks further.
 // -7.5 was measured on a bass-heavy trap beat that earshot heard like the references ("hip hop beat with heavy bass").
 const MID_OK = -7.5;
-export function musicGains(track: Track): { under: number; pause: number } {
-  const margin = 3 + Math.max(0, ((track.mid ?? MID_OK) - MID_OK) * 1.2);
+// extraDb: a further cut under the voice. Money-story Shorts use SHORT_BED_DB: a fast voice over plucked strings needs
+// the bed well under it (user: "the bg music is still too loud", 2026-12-03).
+export const SHORT_BED_DB = 7; // 8 was "too low" on an earlier track; 4 was "too loud" with the brightened qraxels-theme (user, 2026-12-03)
+export function musicGains(track: Track, extraDb = 0): { under: number; pause: number } {
+  const margin = 3 + extraDb + Math.max(0, ((track.mid ?? MID_OK) - MID_OK) * 1.2);
   const under = Math.min(1, 10 ** ((VOICE_LEVEL - margin - (track.level ?? -14)) / 20));
   return { under, pause: Math.min(1, under * 1.4) };
 }
@@ -589,8 +592,9 @@ export type SceneSound = { id: string; f?: number; vol?: number; dur?: number };
 export type LibEntry = { src: string; kind: "bed" | "spot"; peak: number };
 // Relative to the levels the library files are written at (beds -30, spots -20 LUFS): a place's ambience sits ~7 dB
 // under the music bed and well under the voice; a spot sound reads clearly in the pauses without covering words.
-const BED_VOL = 0.8;
-const SPOT_VOL = 0.7;
+const BED_VOL = 0.4;
+const SPOT_VOL = 0.3; // 0.8 / 0.7 were "so loud compare to the voice over" (user, 2026-12-03)
+export const SPOT_MAX = 2.5; // a spot sound is cut (faded) here: a 14 s water gush kept running for scenes
 
 export function sfxCues(scenes: SceneLike[], words: WordLike[] = [], seed = 0, calm = false, drawn: (SceneSound[] | null)[] = [], lib: Record<string, LibEntry> = {}): Cue[] {
   const accents: { cue: Cue; rank: number; t: number }[] = [];
@@ -668,10 +672,10 @@ export function sfxCues(scenes: SceneLike[], words: WordLike[] = [], seed = 0, c
     for (const c of own ?? []) {
       const e = lib[c.id];
       if (!e) continue; // not in the library (yet): silent rather than a wrong sound
-      const vol = Math.max(0, Math.min(1.5, c.vol ?? 1));
+      const vol = Math.max(0, Math.min(1, c.vol ?? 1));
       if (e.kind === "bed" && c.f === undefined) beds.push({ id: c.id, from: at, to: i === scenes.length - 1 ? at + dur + OUTRO - 0.5 : at + dur, vol: BED_VOL * vol });
       else if (e.kind === "bed") quiet.push({ src: e.src, at: at + c.f! * FRAME, volume: BED_VOL * vol, dur: Math.max(0.7, (c.dur ?? dur / FRAME - c.f!) * FRAME) });
-      else quiet.push({ src: e.src, at: Math.max(0, at + c.f! * FRAME - e.peak), volume: SPOT_VOL * vol, mark: at + c.f! * FRAME });
+      else quiet.push({ src: e.src, at: Math.max(0, at + c.f! * FRAME - e.peak), volume: SPOT_VOL * vol, dur: SPOT_MAX, mark: at + c.f! * FRAME });
     }
     // A scene's sounds follow its line's energy like the voice does, so a quiet line isn't buried under its own effects.
     const eg = 10 ** ((ENERGY_DB[s.energy ?? "high"] ?? 0) / 20);
@@ -703,10 +707,14 @@ const CALM_CAMERAS: Camera[] = ["focus", "reveal", "track", "push", "pull", "pan
 // A drawing has no known focus point: the focus moves (1.15–1.55x on its centre) cropped its sides, worst in a vertical
 // Short. Drawn scenes get only the gentle moves (up to ~1.1x), which stay inside the stage's margin.
 const GENTLE = new Set<Camera>(["push", "pull", "pan", "tilt", "orbit", "handheld"]);
-export const cameraFor = (i: number, s: SceneLike, seed = 0, calm = false): Camera => {
+// Shorts lean on eased push-ins: the eye always has somewhere to go.
+const SHORT_CAMERAS: Camera[] = ["push", "focus", "punch", "reveal", "pull"]; // no "track": its 1.5x slide cut off labels
+export const cameraFor = (i: number, s: SceneLike, seed = 0, calm = false, short = false): Camera => {
   const drawn = s.component === "Drawn";
   if ((CAMERAS as readonly string[]).includes(s.camera ?? "") && (!drawn || GENTLE.has(s.camera as Camera))) return s.camera as Camera;
-  const from = (calm ? CALM_CAMERAS : CAMERAS).filter((c) => !drawn || GENTLE.has(c));
+  // A drawing in a Short pushes in or pulls out (its own composition, so no focus moves), mostly in.
+  if (short && drawn) return pick(3, seed, i) === 2 ? "pull" : "push";
+  const from = (short ? SHORT_CAMERAS : calm ? CALM_CAMERAS : CAMERAS).filter((c) => !drawn || GENTLE.has(c));
   return from[pick(from.length, seed, i)];
 };
 // zoom/whip/glitch are CSS moves in MonoFrame; dissolve/blinds/burn are WebGL effects in MonoFx's FxLayer.

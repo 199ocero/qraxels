@@ -10,7 +10,7 @@ process.env.VID_PROJECTS_DIR = mkdtempSync(join(tmpdir(), "qraxels-test-"));
 const P = await import("./project.ts");
 const { runClaude, claudeEnv, activityOf } = await import("./claude.ts");
 const { Office } = await import("./office.ts");
-const { Script, Scenes, LABELED } = await import("./schemas.ts");
+const { Script, Scenes, LABELED, ShortScript } = await import("./schemas.ts");
 const { z } = await import("zod");
 
 test("project create/save roundtrip, unique ids, always mono, atomic write", () => {
@@ -36,7 +36,12 @@ test("schemas accept valid output and reject bad output", () => {
     estimated_seconds: 75,
   };
   assert.ok(Script.safeParse(script).success);
-  assert.ok(!Script.safeParse({ ...script, estimated_seconds: 30 }).success);
+  assert.ok(!Script.safeParse({ ...script, estimated_seconds: 20 }).success);
+  // Shorts: 130–170 words (~34–45 s at ~3.8 words/s); longer is refused.
+  const short = { ...script, estimated_seconds: 40, beats: Array(6).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
+  assert.ok(ShortScript.safeParse(short).success);
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(8).fill(short.beats[0]) }).success); // 200 words, ~53 s
+  assert.match(JSON.stringify(ShortScript.safeParse(script).error?.issues), /275 words/);
   const long = { ...script, beats: Array(14).fill(script.beats[0]) }; // 350 words, over 2 min
   assert.match(JSON.stringify(Script.safeParse(long).error?.issues), /350 words/);
   const scene = { purpose: "hook", narration: "Hi", component: "HookCard", props: { title: "Hi" } };
@@ -351,7 +356,9 @@ test("motivation style: mono projects, sound cues on earshot peaks, drop-aligned
   // The counter's start pop (3.15) loses to nothing near it; its landing ding (3 + 5*0.8 = 7) is within 1.2 s of the drop and loses.
   assert.ok(peaks.some((p) => Math.abs(p - 3.15) < 0.01) && !peaks.some((p) => Math.abs(p - 7) < 0.01));
   // Bass-heavy music sits 3 dB under the voice while it speaks, more for a track busy in the voice's range.
-  const { musicGains, VOICE_LEVEL } = await import("../remotion/mono.ts");
+  const { musicGains, VOICE_LEVEL, SHORT_BED_DB } = await import("../remotion/mono.ts");
+  const t0 = { src: "", drop: null, bpm: 90, downbeat: 0, pulseEvery: 1, duration: 60, level: -14 };
+  assert.ok(Math.abs(20 * Math.log10(musicGains(t0).under / musicGains(t0, SHORT_BED_DB).under) - SHORT_BED_DB) < 0.01);
   const under = (t: Partial<Track>) => 20 * Math.log10(musicGains({ src: "", drop: null, bpm: 90, downbeat: 0, pulseEvery: 1, duration: 60, ...t }).under) + (t.level ?? -14);
   assert.ok(Math.abs(under({ level: -10, mid: -7.5 }) - (VOICE_LEVEL - 3)) < 1e-9);
   assert.ok(under({ level: -10, mid: -4.5 }) < VOICE_LEVEL - 6.5);
@@ -803,6 +810,14 @@ test("Inworld word timings become captions, whichever shape the docs' word list 
   assert.deepEqual(inworldWords({ words: all, ...times(all.length) }, 10, 2).map((w) => [w.word, w.start, w.scene]), [["It", 10.4, 2], ["costs", 10.6, 2], ["$65", 10.9, 2]].map(([w, s, c]) => [w === "$65" ? "$65." : w, s, c]));
   // Bare words with punctuation attached.
   assert.deepEqual(inworldWords({ words: ["Hello,", "world!"], ...times(2) }, 0, 0).map((w) => w.word), ["Hello,", "world!"]);
+  // a straight quote after a space opens the next word; one right after a word closes it (the real token shape)
+  const q = ["every", " ", "time", ". ", "\"", "Boss", ",", " ", "really", "?", "\"", ""];
+  assert.deepEqual(inworldWords({ words: q, ...times(q.length) }, 0, 0).map((w) => w.word), ["every", "time.", "\"Boss,", "really?\""]);
+  // the shape Inworld really returned (2026-12-03): the quote comes as ' "' right after a [tag]
+  const real = ["", "every", " ", "time", ". ", "", "[mocking]", " \"", "Boss", ", ", "we", " ", "are", " ", "filling", " ", "it", "?\"", ""];
+  const comma = ["frowns", ", \"", "Boss", ", ", "we're", "?\""]; // and as ', "' after a word (2026-12-03)
+  assert.deepEqual(inworldWords({ words: comma, ...times(comma.length) }, 0, 0).map((w) => w.word), ["frowns,", "\"Boss,", "we're?\""]);
+  assert.deepEqual(inworldWords({ words: real, ...times(real.length) }, 0, 0).map((w) => w.word), ["every", "time.", "\"Boss,", "we", "are", "filling", "it?\""]);
   assert.deepEqual(inworldWords(undefined, 0, 0), []); // no alignment returned: no captions, no crash
 });
 
@@ -829,6 +844,7 @@ test("a drawn scene plays its own real sounds: one unbroken bed per place, spot 
   assert.ok(Math.abs(beds[0].at) < 1e-9 && Math.abs(beds[0].dur! - 6.3) < 1e-9);
   const scan = cues.find((c) => c.src === lib.scanner.src)!;
   assert.ok(Math.abs(scan.at - 0.9) < 1e-9 && scan.mark === 1); // its peak (0.1 s in) on frame 30
+  assert.equal(scan.dur, 2.5); // cut there, so a long take (a 14 s gush) never runs on into the next scenes
   assert.ok(!cues.some((c) => c.at > 2 && c.at < 2.3)); // the Chart picture's ding (at 75%) doesn't play under the drawing
   assert.equal(sfxCues(scenes, [], 0, true).length, sfxCues(scenes, [], 0, true, [], {}).length); // undrawn videos unchanged
 });
@@ -913,4 +929,69 @@ test("Blender Shorts render one place at a time: parts split exactly where the p
   assert.deepEqual(renderParts(at("house", "house", "office", "office", "office", "ballpark", "office", "house")), [[1, 2], [3, 5], [6, 6], [7, 7], [8, 8]]);
   assert.deepEqual(renderParts(at("cafe")), [[1, 1]]);
   assert.deepEqual(renderParts([]), []);
+});
+
+test("Shorts: drawings push in or pull out, and the video cuts on its last word so it loops", async () => {
+  const { cameraFor, videoEnd } = await import("../remotion/mono.ts");
+  const drawn = { purpose: "setup", component: "Drawn" };
+  const cams = Array.from({ length: 12 }, (_, i) => cameraFor(i, drawn, 7, true, true));
+  assert.ok(cams.every((c) => c === "push" || c === "pull") && cams.filter((c) => c === "push").length > 6);
+  assert.equal(videoEnd([{ end: 40 }], true), 40.15);
+});
+
+test("Shorts' speed-up stays where speech is still easy to follow", async () => {
+  const { shortTempo } = await import("./bots/voice.ts");
+  assert.equal(shortTempo(undefined), 1.25);
+  assert.equal(shortTempo("1.1"), 1.1);
+  assert.equal(shortTempo("1.5"), 1.4);
+  assert.equal(shortTempo("abc"), 1.25);
+});
+
+test("Shorts refuse AI-sounding words in any form, but not plain words that contain them", async () => {
+  const { sloppy } = await import("./bots/claude-bots.ts");
+  assert.deepEqual(sloppy("[curious] You navigate your budget, and it's crucial."), ["navigate", "crucial"]);
+  assert.deepEqual(sloppy("Your rent QUIETLY eats it, a real game changer."), ["game-changer", "quietly"]);
+  assert.deepEqual(sloppy("It's not just your rent, but your coffee too."), ["not just …, but"]);
+  assert.deepEqual(sloppy("Your paycheck lands on Friday, and by Monday half of it is gone."), []);
+  assert.deepEqual(sloppy("The harvest festival is vitally good, with vitamins and journeymen"), ["vital"]); // "vitally" counts, "vitamins" and "journeymen" don't
+  // a story, not a report
+  assert.deepEqual(sloppy("Researchers say the payday effect: you spend the most."), ["researchers", "payday effect", "a colon or semicolon mid-story"]);
+  assert.deepEqual(sloppy("LendingTree found 47% of people paid late."), ["47%"]);
+  assert.deepEqual(sloppy("So next time your phone buzzes on a Friday morning, remember:"), []);
+  assert.deepEqual(sloppy("Your mom called, and you see, it's called a float."), []); // naming the trick casually, story-style, is fine
+  const { repeats, lecturesViewer, runs, spoken, PAYOFF_MAX_WORDS, genericHook } = await import("./bots/claude-bots.ts");
+  assert.equal(genericHook("[steady brisk pace hushed] He pumped WATER into his oil tanks, and banks lent him millions."), true);
+  assert.equal(genericHook("You won't believe what this guy did"), true);
+  assert.equal(genericHook("An oil dealer pumped WATER into his tanks, and banks lent him millions."), false);
+  assert.equal(genericHook("Heiress sold the same castle twice."), false); // "He" only as a whole word
+  assert.equal(spoken("[amazed] He got twenty years, was out in seven, and ran ANOTHER scheme"), 12); // tags aren't words
+  assert.equal(PAYOFF_MAX_WORDS, 30);
+  assert.ok(!runs("[serious] You see, he's a banker. [tense]").has("serious you see he's a"));
+  const pay = (narration: string) => [{ section: "doubt", narration: "\"Did you just get scammed?\"" }, { section: "payoff", narration }];
+  assert.equal(lecturesViewer(pay("[serious] You see, the number in your app on payday isn't really yours.")), true);
+  assert.equal(lecturesViewer(pay("[serious] You see, the fifteen hundred in his roommate's app was never really his. \"You'll see,\" he says.")), false);
+  assert.deepEqual(repeats("[playful] Pizza on the card, payday's Friday. Dinner on the card, payday's Friday. Lunch on the card."), ["on the card"]);
+  assert.deepEqual(repeats("Your $2,000 lands at six, and by noon rent, the car and your phone have taken $1,690."), []);
+});
+
+test("Inworld Shorts: one take unless past the length limit, and a later part starts in the delivery the last one ended in", async () => {
+  const { takesOf, lastSteer } = await import("./bots/voice.ts");
+  assert.deepEqual(takesOf(["a".repeat(500), "b".repeat(500), "c".repeat(500)]), [[0, 1, 2]]);
+  assert.deepEqual(takesOf(["a".repeat(900), "b".repeat(900), "c".repeat(100)]), [[0], [1, 2]]);
+  assert.equal(lastSteer("[steady brisk pace hushed] He waits. [loud and shocked] WATER! [gasp] [chuckle]"), "loud and shocked"); // sounds aren't a delivery
+  assert.equal(lastSteer("no tags here"), undefined);
+});
+
+test("Inworld Shorts: long silent pauses are cut to ElevenLabs' length, a laugh in a pause is kept, and word times follow", async () => {
+  const { tightenPauses } = await import("./bots/voice.ts");
+  const rate = 100; // 100 samples a second keeps the numbers readable
+  const clip = (gap: number) => Int16Array.from({ length: 300 }, (_, i) => (i < 100 || i >= 200 ? 5000 : gap));
+  const words = () => [{ word: "a", start: 10, end: 11, scene: 0 }, { word: "b", start: 12, end: 13, scene: 0 }]; // take starts at t = 10
+  const w = words();
+  const out = tightenPauses(clip(0), w, 10, 0.35, rate);
+  assert.equal(out.length, 300 - 65); // the 1 s pause becomes 0.35 s
+  assert.ok(Math.abs(w[1].start - 11.35) < 1e-9 && w[0].start === 10);
+  const kept = words();
+  assert.equal(tightenPauses(clip(3000), kept, 10, 0.35, rate).length, 300); // a chuckle in the gap: nothing cut
+  assert.equal(kept[1].start, 12);
 });
