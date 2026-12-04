@@ -37,11 +37,11 @@ test("schemas accept valid output and reject bad output", () => {
   };
   assert.ok(Script.safeParse(script).success);
   assert.ok(!Script.safeParse({ ...script, estimated_seconds: 20 }).success);
-  // Shorts: 160–195 words (~48–58 s at ~3.4 words/s); longer or shorter is refused.
-  const short = { ...script, estimated_seconds: 50, beats: Array(7).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
+  // Shorts: 135–160 words (~48–58 s at ~2.8 words/s); longer or shorter is refused.
+  const short = { ...script, estimated_seconds: 50, beats: Array(6).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
   assert.ok(ShortScript.safeParse(short).success);
-  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(8).fill(short.beats[0]) }).success); // 200 words, ~59 s
-  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(6).fill(short.beats[0]) }).success); // 150 words
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(7).fill(short.beats[0]) }).success); // 175 words, ~62 s
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(5).fill(short.beats[0]) }).success); // 125 words
   assert.match(JSON.stringify(ShortScript.safeParse(script).error?.issues), /275 words/);
   const long = { ...script, beats: Array(14).fill(script.beats[0]) }; // 350 words, over 2 min
   assert.match(JSON.stringify(Script.safeParse(long).error?.issues), /350 words/);
@@ -944,7 +944,8 @@ test("Shorts' speed-up stays where speech is still easy to follow", async () => 
   const { shortTempo } = await import("./bots/voice.ts");
   assert.equal(shortTempo(undefined), 1.25);
   assert.equal(shortTempo("1.1"), 1.1);
-  assert.equal(shortTempo("1.5"), 1.4);
+  assert.equal(shortTempo("1.5"), 1.5);
+  assert.equal(shortTempo("2"), 1.5);
   assert.equal(shortTempo("abc"), 1.25);
 });
 
@@ -966,7 +967,7 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   assert.equal(genericHook("An oil dealer pumped WATER into his tanks, and banks lent him millions."), false);
   assert.equal(genericHook("Heiress sold the same castle twice."), false); // "He" only as a whole word
   assert.equal(spoken("[amazed] He got twenty years, was out in seven, and ran ANOTHER scheme"), 12); // tags aren't words
-  assert.equal(TWIST_BY_WORDS, 100);
+  assert.equal(TWIST_BY_WORDS, 85);
   const beat = (section: string, n: number) => ({ section, narration: "[tense] " + Array(n).fill("w").join(" ") });
   assert.equal(twistAt([beat("hook", 15), beat("clues", 80), beat("payoff", 40), beat("payoff", 30)]), 95); // tags and payoff not counted
   assert.equal(twistAt([beat("hook", 15), beat("clues", 80)]), 0); // no payoff: the section check reports that

@@ -38,9 +38,8 @@ async function local(id: string, args: string[], activity: (l: string) => void, 
 // v4 reads a story at ~3.2 words/s; RicksClips-like pace is ~3.5.
 const STORY_TEMPO = 1.1;
 // B&W Shorts pack more context into ~40 s, so they're sped up more: 1.25x (user's pick, 2026-12-03,
-// ~4 words/s); SHORT_TEMPO in .env overrides it (1.0–1.4: past that, viewers who speak English as a second language
-// miss words).
-export const shortTempo = (v = process.env.SHORT_TEMPO) => Math.min(1.4, Math.max(1, Number(v) || 1.25));
+// ~4 words/s); SHORT_TEMPO in .env overrides it (1.0–1.5, Inworld's max; the "ricks" voice: 1.5 reads ~3.2 words/s, 1.3 ~2.8 — the user's pick, 2026-12-04)
+export const shortTempo = (v = process.env.SHORT_TEMPO) => Math.min(1.5, Math.max(1, Number(v) || 1.25));
 export const untagged = (t: string) => t.replace(/\[[^\]]*\]/g, " ");
 
 // One ElevenLabs request per scene; each clip is placed at its scene's start time. Story Shorts (explained) are one take
@@ -239,6 +238,13 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
     t = end;
   }
   writeFileSync(dir(id, "audio", "voice.wav"), wav(Buffer.concat(pcm), PCM_RATE));
+  // INWORLD_PITCH semitones up or down (0 for "ricks_2", which is deep enough as is, 2026-12-04). Length and word times stay put.
+  const r = 2 ** ((Number(process.env.INWORLD_PITCH) || 0) / 12);
+  if (r !== 1) {
+    const f = dir(id, "audio", "voice.wav");
+    execFileSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", f, "-filter:a", `asetrate=${PCM_RATE * r},aresample=${PCM_RATE},atempo=${1 / r}`, `${f}.pitch.wav`], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
+    renameSync(`${f}.pitch.wav`, f);
+  }
   activity("levelling my voice");
   await run("uv", ["run", "--project", "voice", "python", "voice/kokoro_tts.py", "--level", dir(id, "audio", "voice.wav")], () => {}, signal);
   writeJson(dir(id, "audio", "words.json"), words);

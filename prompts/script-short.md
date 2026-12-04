@@ -7,7 +7,7 @@ THE METHOD (follow it exactly):
 2. Straight away, "You see," gives the stakes: who he is, where, what he's up against, how much money is on the line, and the deadline. The viewer now knows why it matters.
 3. Doubt: someone sees what he's doing and mocks it, in one short line of speech, spoken like a real person ("So we're paying the bank to hold our money?"). The narrator can add a dry line of their own ("Congrats, you're the first guy to ever lose money on purpose.").
 4. It gets weirder: more strange, specific things he does, each one you can SEE, each one making less sense, with one more doubter's reaction. Time moves: "That night", "Next morning", "By Friday".
-5. The turn, about 25–30 seconds in (by the 100th spoken word): the moment of truth everyone feared arrives (for a con, how he got caught), told in one picture. In the oil Short the turn came at 35–40 s, and brand-new viewers had already left at 32 s.
+5. The turn, about 25–30 seconds in (by the 85th spoken word): the moment of truth everyone feared arrives (for a con, how he got caught), told in one picture. In the oil Short the turn came at 35–40 s, and brand-new viewers had already left at 32 s.
 6. The fallout (what it cost, who lost), then "You see," / "So, what's going on?" and HOW THE TRICK REALLY WORKED, in one or two plain sentences, as part of the story, ending on the fact worth sending. Never a lesson, a moral or a tip.
 7. The last sentence stops mid-sentence at the very peak, no full stop, so the Short loops back into the first line.
 
@@ -47,7 +47,7 @@ Tag every beat with its section, in this order:
 2. stakes (1–2 beats): "You see," the stakes (step 2).
 3. doubt (2–3 beats): the doubters and it getting weirder (steps 3–4).
 4. clues (2–3 beats): the clues, time moving (step 4).
-5. payoff (2–4 beats, starting by the 100th spoken word, about 30 s in): the turn, the fallout, the real trick explained, cut off mid-sentence (steps 5–7).
+5. payoff (2–4 beats, starting by the 85th spoken word, about 30 s in): the turn, the fallout, the real trick explained, cut off mid-sentence (steps 5–7).
 
 How it sounds:
 - Third person ("he" or "she", whoever the real person was), past tense for the very first line, then present tense, like telling a friend something that happened ("So, the second his boss leaves, he walks straight to the bank.").
@@ -67,7 +67,7 @@ Content rules:
 - Each beat = 1–3 sentences + visual_idea.
 - visual_idea: every scene is drawn fresh in flat 2D, so describe a picture only THIS line could have: the place, the hooded character (he is the hero), the other people (other plain figures, each told apart by one thing: a tie for the boss, a cap for the guard), what they do, and the ONE thing that moves or changes. The subject is BIG and centred, readable on a phone. The first picture is the strangest in the video and already in motion on frame one, and it shows both halves of the hook at once (what he does AND the money it gets him). Black and white only; no maps, crowds of detail or long text.
 - No two beats share a picture.
-- LENGTH: 48–58 SECONDS: 160–195 words (at ~3.4 words a second). Count them. The 59 s oil Short was watched 73.6% on average and replayed by returning viewers, so a full story holds; the risk is a slow middle, not the length. To fit, keep only what the story needs: one hero, one doubter, few numbers, and every line a new event; never cut the context that makes it make sense, and never pad.
+- LENGTH: 48–58 SECONDS: 135–160 words (at ~2.8 words a second). Count them. The 59 s oil Short was watched 73.6% on average and replayed by returning viewers, so a full story holds; the risk is a slow middle, not the length. To fit, keep only what the story needs: one hero, one doubter, few numbers, and every line a new event; never cut the context that makes it make sense, and never pad.
 - estimated_seconds: your estimate of the spoken length at ~4 words a second.
 
 Field meanings for this style:

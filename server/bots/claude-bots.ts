@@ -83,7 +83,7 @@ export function repeats(text: string): string[] {
 const HOOK_MAX_WORDS = 15;
 // The turn (the payoff's first beat) by ~30 s at ~3.4 words/s: brand-new viewers left the oil Short at 32 s, before its
 // turn at 35–40 s, and YouTube advised moving it to 25–30 s (2026-12-04).
-export const TWIST_BY_WORDS = 100;
+export const TWIST_BY_WORDS = 85; // ~30 s at the "ricks" voice's ~2.8 words/s (was 100 at ~3.4)
 export const spoken = (t: string) => t.replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).length;
 // Spoken words before the first payoff beat.
 export const twistAt = (beats: { section?: string; narration: string }[]) => spoken(beats.slice(0, Math.max(0, beats.findIndex((b) => b.section === "payoff"))).map((b) => b.narration).join(" "));
