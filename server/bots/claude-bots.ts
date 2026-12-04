@@ -71,6 +71,13 @@ export function sloppy(text: string): string[] {
   return [...hits, ...(/\bnot just\b[^.!?]*\bbut\b/.test(t) ? ["not just …, but"] : []), ...report, ...punct];
 }
 
+// Voice directions that make the Inworld voice drop to a mumble or a whisper, ~10 dB under the music (user, 2026-12-04:
+// "dont make it low voice"). Returns the offending [tags].
+const QUIET = /\b(low|lower|deep|deeper|hushed|quiet|quietly|soft|softly|whisper\w*|murmur\w*|mumbl\w*|breath|serious|heavy|grave|dry|flat|deadpan|calm|bored|lazy|drawl|sly|somber|sombre)\b/;
+export function quietTags(text: string): string[] {
+  return (text.match(/\[[^\]]*\]/g) ?? []).filter((t) => QUIET.test(t.toLowerCase()));
+}
+
 // Three-word runs a narration says three or more times: a story that repeats itself instead of moving on.
 export function repeats(text: string): string[] {
   const w = norm(text.replace(/\[[^\]]*\]/g, " "));
@@ -125,6 +132,8 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         if (state.layout === "short" && lecturesViewer(x.beats)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff turns to the viewer ("you", "your"); keep the reveal about him and the people in the story, and let the viewer make the link themselves` });
         const again = state.layout === "short" ? repeats(x.beats.map((b) => b.narration).join(" ")) : [];
         if (again.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `the story repeats itself; say each thing once and use those words for something new that happens: ${again.map((w) => `"${w}"`).join(", ")}` });
+        const quiet = state.layout === "short" ? quietTags(x.beats.map((b) => b.narration).join(" ")) : [];
+        if (quiet.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these directions make the voice go low or whisper; rewrite them in a full, normal voice with a clear feeling ("tense and urgent", "firm and emphatic", "shocked"): ${quiet.join(", ")}` });
         if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
       }),

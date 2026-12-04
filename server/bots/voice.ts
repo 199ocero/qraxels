@@ -238,7 +238,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
     t = end;
   }
   writeFileSync(dir(id, "audio", "voice.wav"), wav(Buffer.concat(pcm), PCM_RATE));
-  // INWORLD_PITCH semitones up or down (0 for "ricks_2", which is deep enough as is, 2026-12-04). Length and word times stay put.
+  // INWORLD_PITCH semitones up or down (0 for "ricks", 2026-12-04). Length and word times stay put.
   const r = 2 ** ((Number(process.env.INWORLD_PITCH) || 0) / 12);
   if (r !== 1) {
     const f = dir(id, "audio", "voice.wav");

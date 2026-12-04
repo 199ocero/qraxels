@@ -949,6 +949,12 @@ test("Shorts' speed-up stays where speech is still easy to follow", async () => 
   assert.equal(shortTempo("abc"), 1.25);
 });
 
+test("Shorts refuse voice directions that make the voice go low or whisper, only inside [tags]", async () => {
+  const { quietTags } = await import("./bots/claude-bots.ts");
+  assert.deepEqual(quietTags("[steady brisk pace tense and low pitched full of danger] so one cut means PRISON. [steady brisk pace serious and heavy] He gets LIFE."), ["[steady brisk pace tense and low pitched full of danger]", "[steady brisk pace serious and heavy]"]);
+  assert.deepEqual(quietTags("[steady brisk pace tense and urgent] The bars sit low in a deep, dry vault. [gasp] [steady brisk pace loud and high pitched with shock] COPPER!"), []);
+});
+
 test("Shorts refuse AI-sounding words in any form, but not plain words that contain them", async () => {
   const { sloppy } = await import("./bots/claude-bots.ts");
   assert.deepEqual(sloppy("[curious] You navigate your budget, and it's crucial."), ["navigate", "crucial"]);
