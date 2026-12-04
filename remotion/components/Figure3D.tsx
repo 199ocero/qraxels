@@ -96,7 +96,9 @@ function limb(g: THREE.Group, [a, k, e, toe]: Pt[], z: number, mat: THREE.Materi
 }
 
 // The character from its 2D skeleton (hip at the origin, three's y-up), facing +x in the side view.
-export function rig(j: Joints, view: View, color: string, back: string, opacity = 1, limbsOnly = false, pinned = false, hat?: Hat, mood?: Mood, talk = 0, outfit?: Outfit, accent?: string, look?: Look) {
+// limbsOnly "arms": only the arms in front of the body (both facing the camera, the near one from the side), for a
+// figure's hands drawn again on top of a table it works at.
+export function rig(j: Joints, view: View, color: string, back: string, opacity = 1, limbsOnly: boolean | "arms" = false, pinned = false, hat?: Hat, mood?: Mood, talk = 0, outfit?: Outfit, accent?: string, look?: Look) {
   if (toy) return toyRig(j, view, color, opacity, limbsOnly, pinned, hat, mood, talk, outfit, accent, look);
   const root = new THREE.Group();
   const near = toon(color, opacity);
@@ -116,9 +118,10 @@ export function rig(j: Joints, view: View, color: string, back: string, opacity 
     const [a, k, e] = pts.map((p): Pt => [p[0] + dx, p[1]]);
     return hidden ? [a, elbowOut(a, k, e, Math.sign(dx)), e] : [a, k, e];
   };
-  limb(root, out(j.armL, -48), side ? -56 : 0, far);
-  limb(root, j.legL, side ? -22 : 0, far);
-  limb(root, j.legR, side ? 22 : 0, near);
+  const arms = limbsOnly === "arms";
+  if (!(arms && side)) limb(root, out(j.armL, -48), side ? -56 : 0, far);
+  if (!arms) limb(root, j.legL, side ? -22 : 0, far);
+  if (!arms) limb(root, j.legR, side ? 22 : 0, near);
   limb(root, out(j.armR, 48), side ? 56 : 0, near);
   if (limbsOnly) return root;
 
@@ -221,7 +224,7 @@ const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeome
 const TOY_EDGE = 95; // facing views: the arm's centre clears the body (±70 on screen with the yaw) plus the sleeve
 const TOY_FOOT = 12; // the sole's underside below the ankle point: the classic foot's half stroke, so HIP is unchanged
 
-function toyRig(j: Joints, view: View, color: string, opacity: number, limbsOnly: boolean, pinned: boolean, hat?: Hat, mood?: Mood, talk = 0, outfit?: Outfit, accent?: string, look?: Look) {
+function toyRig(j: Joints, view: View, color: string, opacity: number, limbsOnly: boolean | "arms", pinned: boolean, hat?: Hat, mood?: Mood, talk = 0, outfit?: Outfit, accent?: string, look?: Look) {
   const suit = outfit === "suit";
   const fab = (c: THREE.ColorRepresentation, rep = 3) => {
     const m = stone(c, "fabric", rep);
@@ -276,8 +279,8 @@ function toyRig(j: Joints, view: View, color: string, opacity: number, limbsOnly
     root.add(shoe);
   };
   const legDx = side ? 0 : 22; // facing: the legs a little apart so the thick trousers and shoes don't merge
-  leg(j.legL, side ? -30 : 0, -legDx, true);
-  leg(j.legR, side ? 30 : 0, legDx, false);
+  if (limbsOnly !== "arms") leg(j.legL, side ? -30 : 0, -legDx, true);
+  if (limbsOnly !== "arms") leg(j.legR, side ? 30 : 0, legDx, false);
 
   // Arms: a sleeve from a round shoulder, a cuff in the trim colour, a black glove. Facing views move them outside the
   // body as the classic rig does (a pinned hand stays on its grip).
@@ -296,7 +299,7 @@ function toyRig(j: Joints, view: View, color: string, opacity: number, limbsOnly
     axis(put(root, new THREE.TorusGeometry(20, 5.5, 10, 24), fab(trim, 2), v3(e, z).addScaledVector(down, -9).toArray() as [number, number, number]), down);
     put(root, new THREE.SphereGeometry(16, 16, 12), smooth("#1d1d1d", 0.6), v3(e, z).addScaledVector(down, 5).toArray() as [number, number, number]);
   };
-  arm(out(j.armL, -65), side ? -74 : 0, true);
+  if (!(limbsOnly === "arms" && side)) arm(out(j.armL, -65), side ? -74 : 0, true);
   if (limbsOnly) {
     arm(out(j.armR, 65), side ? 74 : 0, false);
     return root;
@@ -513,14 +516,14 @@ function outfitMesh(outfit: Outfit, len: number, color: string, accent: string |
   };
   const rb = (x: number, y: number, z: number) => new RoundedBoxGeometry(x, y, z, 2, Math.min(x, y, z) / 2 - 0.5);
   if (outfit === "apron") {
-    const c = accent ?? "#f4f4f4";
+    const c = accent ?? "#333333"; // dark: a white apron vanished on the white figure (user, 2026-12-04)
     put(rb(5, len * 0.85, 70), c, [42, len * 0.38, 0]); // the bib and skirt over the hoodie's front
     put(rb(86, 8, 106), c, [0, len * 0.42, 0]); // waist tie around the body
   } else if (outfit === "suit") {
     const lapel = new THREE.Color(color).multiplyScalar(0.35);
     for (const z of [-1, 1]) put(rb(5, len * 0.55, 18), lapel, [42, len * 0.68, z * 17], z * 0.38); // the V of the jacket
-    put(rb(5, len * 0.5, 13), accent ?? "#dddddd", [43.5, len * 0.6, 0]); // tie
-    put(rb(6, 12, 16), accent ?? "#dddddd", [43.5, len - 6, 0]); // knot
+    put(rb(5, len * 0.5, 13), accent ?? "#222222", [43.5, len * 0.6, 0]); // tie
+    put(rb(6, 12, 16), accent ?? "#222222", [43.5, len - 6, 0]); // knot
   } else if (outfit === "scarf") {
     const c = accent ?? "#bbbbbb";
     const wrap = put(new THREE.TorusGeometry(48, 14, 10, 28), c, [0, len + 4, 0], Math.PI / 2);
@@ -729,9 +732,9 @@ export function snap(scene: THREE.Scene, cam: THREE.Camera, w: number, h: number
 }
 
 // The SVG Figure's body as an image covering x, y, w, h in its local units (hip at 0,0, y down). `s` sets resolution.
-export function figure3d(j: Joints, trail: Joints[], view: View, color: string, back: string, s: number, pinned = false, hat?: Hat, mood?: Mood, talk = 0, outfit?: Outfit, accent?: string, look?: Look): Img {
+export function figure3d(j: Joints, trail: Joints[], view: View, color: string, back: string, s: number, pinned = false, hat?: Hat, mood?: Mood, talk = 0, outfit?: Outfit, accent?: string, look?: Look, armsOnly = false): Img {
   const px = Math.min(4, Math.max(0.6, s * 2)); // pixels per local unit: 2x oversampled, up to a 2x figure (covers, avatar)
-  const key = JSON.stringify([j, trail, view, color, back, px.toFixed(2), pinned, hat, mood, talk.toFixed(2), outfit, accent, look, toy]);
+  const key = JSON.stringify([j, trail, view, color, back, px.toFixed(2), pinned, hat, mood, talk.toFixed(2), outfit, accent, look, toy, armsOnly]);
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -745,8 +748,8 @@ export function figure3d(j: Joints, trail: Joints[], view: View, color: string, 
   const scene = new THREE.Scene();
   const world = new THREE.Group();
   world.rotation.y = YAW[view];
-  trail.forEach((g, i) => world.add(rig(g, view, back, back, 0.2 / (i + 1), true, pinned)));
-  world.add(rig(j, view, color, back, 1, false, pinned, hat, mood, talk, outfit, accent, look));
+  if (!armsOnly) trail.forEach((g, i) => world.add(rig(g, view, back, back, 0.2 / (i + 1), true, pinned)));
+  world.add(rig(j, view, color, back, 1, armsOnly ? "arms" : false, pinned, hat, mood, talk, outfit, accent, look));
   scene.add(world);
   const cam = new THREE.OrthographicCamera(x, x + w, -y, -(y + h), 1, 4000);
   cam.position.z = 2000;

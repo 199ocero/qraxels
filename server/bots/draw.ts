@@ -43,6 +43,7 @@ export function checkDrawing(code: string, cast?: string[]): string[] {
   if (/(?<![.\w])(pop|ease|clamp)\s*\(/.test(code)) out.push("it calls pop, ease or clamp as a function; they're interpolate options objects, passed as k01's 4th argument: k01(f, a, b, pop)");
   if (/WebGLRenderer|useFrame|requestAnimationFrame|<Canvas\b/.test(code)) out.push("it renders three.js itself; build a THREE.Scene and camera each frame and draw them with <Three box scene camera /> from the kit");
   if (!/export\s+default/.test(code)) out.push("it has no `export default` component");
+  if (/\boutfit\s*[:=]\s*\{?\s*\[/.test(code)) out.push('it gives `outfit` a list; it takes one value ("apron", "suit", "glasses" or "scarf")');
   // A home-made stage() is fixed to one canvas; the kit's follows the one the drawing plays on.
   if (/function\s+stage\s*\(|(const|let|var)\s+stage\s*=/.test(code)) out.push('it defines its own stage(); import stage from "kit" instead (it changes with the canvas)');
   return out;
@@ -126,7 +127,7 @@ export async function drawScenes(state: State, v: VoicedScenes, todo: { i: numbe
     const s = v.scenes[i];
     const secs = (s.end ?? 0) - (s.start ?? 0);
     const words = v.words.filter((w) => w.scene === i).map((w) => `${w.word}@${(w.start - (s.start ?? 0)).toFixed(2)}`).join(" ");
-    const vars = { sounds, topic: state.topic, n: String(i + 1), shot: s.shot ?? "", narration: s.narration, secs: secs.toFixed(1), frames: String(Math.round(secs * 30)), words, cast: castBlock, hit: s.hit ?? "none", label: "label" in s.props && s.props.label ? s.props.label : "none", shots, examples };
+    const vars = { sounds, topic: state.topic, n: String(i + 1), shot: s.shot ?? "", narration: s.narration, secs: secs.toFixed(1), frames: String(Math.round(secs * 30)), words, cast: castBlock, hit: s.hit ?? "none", label: state.layout === "short" ? "none (Shorts show no stamp: if the word matters, paint it big on the thing it names)" : "label" in s.props && s.props.label ? s.props.label : "none", shots, examples };
     try {
       const out = await runClaude({
         // Opus: drew cleaner, more believable scenes than Sonnet in a side-by-side test (~80 drawings per long video, so it costs more).

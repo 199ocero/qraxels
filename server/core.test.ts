@@ -1008,3 +1008,14 @@ test("Inworld Shorts: long silent pauses are cut to ElevenLabs' length, a laugh 
   assert.equal(tightenPauses(clip(3000), kept, 10, 0.35, rate).length, 300); // a chuckle in the gap: nothing cut
   assert.equal(kept[1].start, 12);
 });
+
+test("drawing kit: k01 stays clamped with a bare easing, the drawing's camera eases in and stays on the canvas", async () => {
+  const { k01, camAt } = await import("../remotion/components/kit.tsx");
+  const { Easing } = await import("remotion");
+  assert.equal(k01(100, 0, 10, { easing: Easing.out(Easing.quad) }), 1); // extrapolated to ~-80 before
+  assert.equal(k01(-5, 0, 10, { easing: Easing.in(Easing.quad) }), 0);
+  const keys: [number, number, number, number][] = [[0, 540, 960, 1], [20, 550, 1150, 2]];
+  assert.equal(camAt(0, keys), "translate(540 960) scale(1) translate(-540 -960)");
+  assert.equal(camAt(40, keys), "translate(540 960) scale(2) translate(-550 -1150)");
+  assert.equal(camAt(40, [[0, 0, 0, 2]]), "translate(540 960) scale(2) translate(-270 -480)"); // corner focus kept inside
+});

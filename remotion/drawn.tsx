@@ -6,7 +6,7 @@ import { FPS, H, SAFE, W, font, stage } from "./theme.ts";
 import { D, Figure, Ground, HIP, SIT, STAND, Stamp, StatCounter, VICTORY, clamp, go, hooded, lerp, mix, run, walk, walkRate } from "./components/Mono.tsx";
 import { Three, label3d, stone, toon } from "./components/Figure3D.tsx";
 import { bank, carInterior, chart3d, city, dolly, office, orbit, pov, room, sitAt, sitOn, store, street, vault } from "./components/Sets3D.tsx";
-import { Frame, cyc, ease, footfalls, k01, pop, talking, tall } from "./components/kit.tsx";
+import { Frame, Shine, cyc, ease, footfalls, k01, pop, talking, tall } from "./components/kit.tsx";
 import { box, place, row, split } from "./layout.ts";
 import { saidAt, tickAt } from "./mono.ts";
 import type { VisualProps } from "./components/common.tsx";
@@ -16,7 +16,7 @@ import { Backdrop } from "./Brand.tsx";
 // only these. "kit" is the same drawing kit the library components use (prompts/draw.md documents it; the 3D part,
 // Three/hooded/toon/stone/label3d, the sets and cameras with "three", prompts/draw-3d.md); covers
 // (projects/{id}/covers/*.tsx, prompts/cover.md) use it too, plus Backdrop.
-export const KIT = { W, H, FPS, SAFE, font, stage, D, HIP, STAND, SIT, VICTORY, Figure, Ground, Stamp, StatCounter, Frame, clamp, ease, pop, k01, cyc, go, lerp, mix, walk, run, walkRate, tickAt, saidAt, tall, box, split, row, place, Backdrop, Three, hooded, toon, stone, label3d, talking, street, room, store, office, carInterior, city, vault, bank, chart3d, orbit, dolly, pov, sitOn, sitAt, footfalls };
+export const KIT = { W, H, FPS, SAFE, font, stage, D, HIP, STAND, SIT, VICTORY, Figure, Ground, Stamp, StatCounter, Frame, Shine, clamp, ease, pop, k01, cyc, go, lerp, mix, walk, run, walkRate, tickAt, saidAt, tall, box, split, row, place, Backdrop, Three, hooded, toon, stone, label3d, talking, street, room, store, office, carInterior, city, vault, bank, chart3d, orbit, dolly, pov, sitOn, sitAt, footfalls };
 const MODULES: Record<string, unknown> = { react: React, "react/jsx-runtime": jsx, remotion, three: THREE, kit: KIT };
 export const IMPORTS = Object.keys(MODULES);
 

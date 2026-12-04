@@ -382,8 +382,11 @@ function EndCard({ text, total }: { text: string; total: number }) {
 
 // Contrast pivots at mid-grey: the lit #bbb–#ececec figure lifts toward white, #1a1a1a–#3a3a3a backgrounds sink a little.
 export const SHORT_GRADE = "contrast(1.2) brightness(1.12)";
-export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds }: ExplainerProps) {
+export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds }: ExplainerProps) {
   const music = maybe ?? undefined; // null = no music (see propsOf)
+  // B&W Shorts: a drawing paints its words on the things they name; Frame's boxed label stamp floated over the picture
+  // like stray UI (user, 2026-12-04), so it's dropped there (its pop sound with it).
+  const scenes = useMemo(() => (short ? given.map((s, i) => (drawn[i] && s.props && "label" in s.props ? ({ ...s, props: { ...s.props, label: undefined } } as Scene) : s)) : given), [given, short, drawn]);
   setToyFigure(story); // story Shorts draw their cast as the toy figure (Figure3D.tsx toyRig)
   const t = MONO;
   const loop = story || short; // cut on the last word, no held outro or fade, so the Short replays seamlessly
@@ -430,7 +433,7 @@ export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm =
       <Video src={staticFile(blenderVideo)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       {/* a fade through black where the place changes (scenes.json's location; the Blender render cuts there) */}
       <Dips at={scenes.flatMap((s, i) => (i > 0 && (s as { location?: string }).location !== (scenes[i - 1] as { location?: string }).location ? [from(s)] : []))} />
-      {captions && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} story={story} drawn={drawn} />}
+      {captions && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} story={story} short={short} drawn={drawn} />}
     </>
   ) : (
     <>
@@ -441,7 +444,7 @@ export function Explainer({ scenes, words, audio, music: maybe, seed = 0, calm =
           {visuals}
         </MonoMotion>
       </AbsoluteFill>
-      {captions && !wide && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} story={story} drawn={drawn} />}
+      {captions && !wide && <MonoCaptions words={words} scenes={scenes} music={music} calm={calm} story={story} short={short} drawn={drawn} />}
       <LightLeaks drop={dropAt(scenes)} end={end} seed={seed} outro={outroOf(loop)} />
     </>
   );

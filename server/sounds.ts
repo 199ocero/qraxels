@@ -105,37 +105,83 @@ export function measure(pcm: Int16Array, rate: number) {
   return { start, end: Math.min(pcm.length / rate, last / rate + 0.05), peak: at / rate - start, lufs: 10 * Math.log10(sum / (last - first + 1)), tp: 20 * Math.log10(top / 32768) };
 }
 
+// ElevenLabs' free sound-effects library: elevenlabs.io/sound-effects/<word> lists about ten ready-made sounds, royalty-free
+// for commercial use. Used when generating one fails (the credits ran out 2026-12-03, user: "elevenlabs has their own free
+// sound effects"). earshot ranks the files against the need and picks the best moment in the winner.
+type Seg = { start: number; end: number; cut: string };
+async function fromLibrary(n: Need, tmp: string, signal?: AbortSignal) {
+  const words = n.search.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+  for (const slug of new Set([words.join("-"), ...words])) {
+    const page = `https://elevenlabs.io/sound-effects/${slug}`;
+    const res = await fetch(page, { signal, headers: { "user-agent": "Mozilla/5.0" } });
+    if (!res.ok) continue;
+    const urls = [...new Set((await res.text()).match(/https:\/\/eleven-public-cdn\.elevenlabs\.io\/payloadcms\/[\w-]+\.mp3/g) ?? [])].slice(0, 10);
+    if (!urls.length) continue;
+    const files = await Promise.all(urls.map(async (u, k) => {
+      const f = join(tmp, `${slug}-${k}.mp3`);
+      writeFileSync(f, Buffer.from(await (await fetch(u, { signal })).arrayBuffer()));
+      return f;
+    }));
+    const ranked = JSON.parse(await run(PY, ["-m", "earshot", "rank", n.desc, ...files, "--json"], () => {}, signal)) as { results: { path: string; verdict: string }[] };
+    const best = ranked.results[0];
+    if (!best || best.verdict === "no match" || best.verdict === "weak") continue;
+    const found = JSON.parse(await run(PY, ["-m", "earshot", "find", best.path, n.desc, "--kind", n.kind === "bed" ? "texture" : "auto", ...(n.kind === "bed" ? ["--win", "10"] : []), "--top", "3", "--json"], () => {}, signal)) as { segments: Seg[] };
+    const seg = found.segments.find((x) => !x.cut) ?? found.segments[0];
+    if (seg) return { file: best.path, start: seg.start, end: seg.end, page, url: urls[files.indexOf(best.path)] ?? "" };
+  }
+  throw new Error(`nothing in ElevenLabs' sound library matched "${n.search}"`);
+}
+
+type Origin = Pick<LibSound, "src" | "url" | "page" | "licence">;
+// Puts `file` (between span.start and span.end, seconds) in the library as `id`: trimmed to the sound, levelled, recorded in
+// extra.json. Also for a recording picked by ear, when the automatic pick is wrong.
+export function addSound(id: string, kind: "bed" | "spot", desc: string, file: string, span: { start: number; end: number }, origin: Origin, tmp = mkdtempSync(join(tmpdir(), "qraxels-sound-"))) {
+  // Remotion's ffmpeg has no raw s16le muxer: write a WAV and read the samples after its "data" chunk header.
+  ffmpeg(["-i", file, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "wav", join(tmp, "sfx.wav")]);
+  const wav = readFileSync(join(tmp, "sfx.wav"));
+  const at = wav.indexOf("data") + 8;
+  const all = new Int16Array(wav.buffer.slice(wav.byteOffset + at, wav.byteOffset + at + ((wav.byteLength - at) & ~1)));
+  const a = Math.round(span.start * 48000);
+  const m = measure(all.subarray(a, Math.min(all.length, Math.round(span.end * 48000))), 48000);
+  const s: LibSound = { kind, desc, ...origin, ...m, start: m.start + a / 48000, end: m.end + a / 48000 };
+  prep(id, s, file);
+  writeFileSync(EXTRA, JSON.stringify({ ...read(EXTRA), [id]: s }, null, 1) + "\n");
+}
+
 // Makes each sound the drawings asked for that the library lacks with ElevenLabs sound effects (a few seconds each,
-// ~$0.002 per second); returns what it couldn't make. Beds are 20 s loops, spots 2 s. Kept in the library, so later videos reuse them.
+// ~$0.002 per second), or else takes it from ElevenLabs' free library (fromLibrary); returns what it couldn't get.
+// Beds are 20 s loops, spots 2 s. Kept in the library, so later videos reuse them.
 export async function sourceSounds(needs: Need[], activity: (l: string) => void, signal?: AbortSignal): Promise<string[]> {
   const have = library();
   const todo = [...new Map(needs.filter((n) => !have[n.id]).map((n) => [n.id, n])).values()];
   const key = process.env.ELEVENLABS_API_KEY;
   if (!todo.length) return [];
-  if (!key) return todo.map((n) => `${n.id}: no ELEVENLABS_API_KEY in .env`);
   const failed: string[] = [];
   for (const [k, n] of todo.entries()) {
-    activity(`making sound ${k + 1}/${todo.length}: ${n.desc.slice(0, 60)}`);
+    activity(`finding sound ${k + 1}/${todo.length}: ${n.desc.slice(0, 60)}`);
     const tmp = mkdtempSync(join(tmpdir(), "qraxels-sound-"));
     try {
-      const res = await fetch("https://api.elevenlabs.io/v1/sound-generation", {
-        method: "POST",
-        signal,
-        headers: { "xi-api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({ text: n.desc, prompt_influence: 0.5, ...(n.kind === "bed" ? { loop: true, duration_seconds: 20 } : { duration_seconds: 2 }) }),
-      });
-      if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      const mp3 = join(tmp, "sfx.mp3");
-      writeFileSync(mp3, Buffer.from(await res.arrayBuffer()));
-      // Remotion's ffmpeg has no raw s16le muxer: write a WAV and read the samples after its "data" chunk header.
-      ffmpeg(["-i", mp3, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "wav", join(tmp, "sfx.wav")]);
-      const wav = readFileSync(join(tmp, "sfx.wav"));
-      const at = wav.indexOf("data") + 8;
-      const pcm = new Int16Array(wav.buffer.slice(wav.byteOffset + at, wav.byteOffset + at + ((wav.byteLength - at) & ~1)));
-      const m = measure(pcm, 48000);
-      const s: LibSound = { kind: n.kind, desc: n.desc, src: "elevenlabs:sfx", url: "", page: "https://elevenlabs.io/terms-of-use", licence: "ElevenLabs sound effects (paid plan, commercial use)", ...m };
-      prep(n.id, s, mp3);
-      writeFileSync(EXTRA, JSON.stringify({ ...read(EXTRA), [n.id]: s }, null, 1) + "\n");
+      let mp3 = join(tmp, "sfx.mp3");
+      let span = { start: 0, end: Infinity };
+      let origin: Origin = { src: "elevenlabs:sfx", url: "", page: "https://elevenlabs.io/terms-of-use", licence: "ElevenLabs sound effects (paid plan, commercial use)" };
+      try {
+        if (!key) throw new Error("no ELEVENLABS_API_KEY in .env");
+        const res = await fetch("https://api.elevenlabs.io/v1/sound-generation", {
+          method: "POST",
+          signal,
+          headers: { "xi-api-key": key, "content-type": "application/json" },
+          body: JSON.stringify({ text: n.desc, prompt_influence: 0.5, ...(n.kind === "bed" ? { loop: true, duration_seconds: 20 } : { duration_seconds: 2 }) }),
+        });
+        if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        writeFileSync(mp3, Buffer.from(await res.arrayBuffer()));
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        const got = await fromLibrary(n, tmp, signal);
+        mp3 = got.file;
+        span = got;
+        origin = { src: "elevenlabs:library", url: got.url, page: got.page, licence: "ElevenLabs sound effects library (royalty-free, commercial use)" };
+      }
+      addSound(n.id, n.kind, n.desc, mp3, span, origin, tmp);
       activity(`added ${n.id}`);
     } catch (e) {
       if (signal?.aborted) throw e;

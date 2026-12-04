@@ -175,7 +175,7 @@ export function MonoMotion({ scenes, words, music, seed = 0, calm = false, short
 
 // Three words at a time, each slamming in as it's spoken; the scene's hit word is inverted.
 // story: 1–2 words at a time over the middle of the picture, smaller and outlined (the story Shorts' look).
-export function MonoCaptions({ words, scenes, music, calm = false, story = false, drawn = [] }: { words: Word[]; scenes: Scene[]; music?: Track; calm?: boolean; story?: boolean; drawn?: (string | null)[] }) {
+export function MonoCaptions({ words, scenes, music, calm = false, story = false, short = false, drawn = [] }: { words: Word[]; scenes: Scene[]; music?: Track; calm?: boolean; story?: boolean; short?: boolean; drawn?: (string | null)[] }) {
   const now = useCurrentFrame() / FPS;
   const hgt = useContext(Canvas).H;
   const groups = useMemo(() => {
@@ -235,12 +235,13 @@ export function MonoCaptions({ words, scenes, music, calm = false, story = false
               // word before it, so frames read "ITSROTISSERIE", "YOU ALSONEED".
               transform: `scale(${0.6 + 0.4 * k}) rotate(${tilt * (1 - k)}deg)`,
               textShadow: on ? undefined : "0 0 24px rgba(255,255,255,0.3), 0 6px 0 rgba(0,0,0,0.85)",
-              WebkitTextStroke: story && !on ? "6px #000" : undefined,
+              // Shorts too: a drawing zoomed in can put white (a finger, a paper) behind the words.
+              WebkitTextStroke: (story || short) && !on ? "6px #000" : undefined,
               paintOrder: "stroke fill",
               boxShadow: on ? "0 0 40px rgba(255,255,255,0.6)" : undefined,
             }}
           >
-            {censor(w.word).toUpperCase()}
+            {censor(w.word).replace(/["“”]/g, "").toUpperCase()}
           </span>
         );
       })}

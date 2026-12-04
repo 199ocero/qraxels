@@ -105,8 +105,9 @@ function joints(pose: Pose, front: boolean, headDown: number, hands?: [Pt, Pt]) 
 // A figure with its hip at (x, y), or standing on `ground` (its lowest foot touches it; `air` lifts it).
 // `hands` (local units, hip at 0,0) overrides the arm angles via IK; `trail` draws fading earlier poses as a motion smear.
 // Three views: side (default, facing +x; flip faces -x), `front` (facing the camera), `back` (walking away from it).
-export function Figure({ x, y = 0, ground, air = 0, s = 1, pose, hands, front = false, back: away = false, flip = false, color = "#ececec", headDown = 0, glow = true, trail = [], hat, mood, talk = 0, outfit, accent, pants, shoes }: {
-  x: number; y?: number; ground?: number; air?: number; s?: number; pose: Pose; hands?: [Pt, Pt]; front?: boolean; back?: boolean; flip?: boolean; color?: string; headDown?: number; glow?: boolean; trail?: Pose[]; hat?: Hat; mood?: Mood; talk?: number; outfit?: Outfit; accent?: string; pants?: string; shoes?: string;
+// `pose` defaults to STAND (a drawing that left it out crashed). `armsOnly`: the same figure's arms alone, drawn again after a table or desk so hands working on it sit on top.
+export function Figure({ x, y = 0, ground, air = 0, s = 1, pose = STAND, hands, front = false, back: away = false, flip = false, color = "#ececec", headDown = 0, glow = true, trail = [], hat, mood, talk = 0, outfit, accent, pants, shoes, armsOnly = false }: {
+  x: number; y?: number; ground?: number; air?: number; s?: number; pose?: Pose; hands?: [Pt, Pt]; front?: boolean; back?: boolean; flip?: boolean; color?: string; headDown?: number; glow?: boolean; trail?: Pose[]; hat?: Hat; mood?: Mood; talk?: number; outfit?: Outfit; accent?: string; pants?: string; shoes?: string; armsOnly?: boolean;
 }) {
   const facing = front || away; // front and back share the symmetric (shoulders-wide) skeleton
   const j = joints(pose, facing, headDown, hands);
@@ -124,10 +125,11 @@ export function Figure({ x, y = 0, ground, air = 0, s = 1, pose, hands, front = 
   const len = Math.hypot(j.sh[0], j.sh[1]) || 1;
   // The body is the 3D rig (remotion/components/Figure3D.tsx), same skeleton and placement; FIGURE_3D=0 in the render
   // env (server/bots/remotion.ts envVariables) brings back the flat SVG drawing below.
-  const img = process.env.FIGURE_3D !== "0" ? figure3d(j, trail.map((tp) => joints(tp, facing, headDown, hands)), front ? "front" : away ? "back" : "side", color, back, s, !!hands, hat, mood, talk, outfit, accent, look(pants, shoes)) : null; // shortcut: the flat SVG fallback has no hats, add them if FIGURE_3D=0 comes back
+  const img = process.env.FIGURE_3D !== "0" ? figure3d(j, trail.map((tp) => joints(tp, facing, headDown, hands)), front ? "front" : away ? "back" : "side", color, back, s, !!hands, hat, mood, talk, outfit, accent, look(pants, shoes), armsOnly) : null; // shortcut: the flat SVG fallback has no hats, add them if FIGURE_3D=0 comes back
+  if (armsOnly && !img) return null; // shortcut: the flat SVG fallback can't draw arms alone
   return (
     <>
-      {ground !== undefined && <ellipse cx={x} cy={ground + 6} rx={70 * s} ry={11 * s} fill="#fff" opacity={0.12 * Math.max(0, 1 - air / 80)} />}
+      {ground !== undefined && !armsOnly && <ellipse cx={x} cy={ground + 6} rx={70 * s} ry={11 * s} fill="#fff" opacity={0.12 * Math.max(0, 1 - air / 80)} />}
       <g transform={`translate(${x} ${hy}) scale(${flip ? -s : s} ${s})`} filter={glow ? "url(#glow)" : undefined}>
         {img ? <image href={img.href} x={img.x} y={img.y} width={img.w} height={img.h} /> : <>
         {trail.map((tp, i) => {
