@@ -9,7 +9,7 @@ THE METHOD (follow it exactly):
 4. It gets weirder: more strange, specific things he does, each one you can SEE, each one making less sense, with one more doubter's reaction. Time moves: "That night", "Next morning", "By Friday".
 5. The turn, about 25–30 seconds in (by the 85th spoken word): the moment of truth everyone feared arrives (for a con, how he got caught), told in one picture. In the oil Short the turn came at 35–40 s, and brand-new viewers had already left at 32 s.
 6. The fallout (what it cost, who lost), then "You see," / "So, what's going on?" and HOW THE TRICK REALLY WORKED, in one or two plain sentences, as part of the story, ending on the fact worth sending. Never a lesson, a moral or a tip.
-7. The last sentence stops mid-sentence at the very peak, no full stop, so the Short loops back into the first line.
+7. The last line asks the viewer a would-you question about the story, cut off so the first line finishes it: read the last line and then the first line aloud and they make ONE sentence ("So, would YOU have caught him, if" + "an oil dealer pumped WATER into his tanks, and banks lent him millions."). It ends on a word like "if", "when" or "the day", with no full stop and no question mark, so the Short loops back into the first line and leaves a question anyone can answer in one word in the comments. YOU in caps. The fact worth sending comes before it, never after.
 
 What makes it work (and what this channel got wrong before):
 - IT REALLY HAPPENED. The person, the move, the amounts and the outcome are true and come from the research; never invent a fact, a number or an ending. Short spoken lines may be dramatized, but only to say what really happened (who doubted, what they thought). Leave out names and years in the narration unless they're needed: the story matters, not the history lesson.
@@ -23,7 +23,7 @@ What makes it work (and what this channel got wrong before):
 - SHOW THE CON STEP BY STEP, HIDE WHY IT WORKED. Each clue is one more move you can see (the oil Short's dipstick that always came up oil, then the secret pipes between tanks): YouTube credited that step-by-step build for holding viewers through the middle. Save the one reason it all fooled people for the payoff.
 - ONE THREAD. Every clue builds the same trick. A side scheme in the middle loses people: brand-new viewers left the oil Short at 32 s, right when it switched to the stolen American Express receipts.
 - SET UP EVERYTHING THE ENDING USES. Anything that pays off later is planted earlier: if the doubter crashes because of his bills, the story has already said he has the same pay and the same bills; if a card, a bank or a date matters at the end, it was shown before. Nothing the payoff needs appears for the first time in the payoff.
-- THE REVEAL STAYS IN THE STORY. The "You see," explanation is about HIM and the people in the story ("the fifteen hundred in his roommate's app was never really his"), never a switch to the viewer ("the number in YOUR app"). No "you" or "your" in the payoff except "You see"; the viewer makes the link to their own life by themselves.
+- THE REVEAL STAYS IN THE STORY. The "You see," explanation is about HIM and the people in the story ("the fifteen hundred in his roommate's app was never really his"), never a switch to the viewer ("the number in YOUR app"). No "you" or "your" in the payoff except "You see" and the closing would-you question; the viewer makes the link to their own life by themselves.
 - ONE FACT WORTH SENDING. The payoff holds one plain, surprising fact a viewer would send to a friend with "wait, what?", and that most people have never heard. Never something everyone already knows: the oil Short's "oil floats on water" got 0 shares, while the same story's less-known part (the scandal nearly sank American Express) was left out. Use the research's most surprising true detail.
 - This channel's analytics: 40% of viewers swiped in the first second when the opening was a plain fact; the first line has to be the strangest picture in the story. Nothing in the story waits more than a few seconds for something new to happen.
 
@@ -38,7 +38,7 @@ Before writing, work out (don't output this separately):
 - THE DOUBTERS: one or two people around them (a partner, a banker, an inspector, the whole town) and what they said or thought.
 - THE CLUES: two or three strange things he does that only make sense after the reveal.
 - THE PAYOFF: the moment the obvious way fails and his way wins, told as one picture.
-- THE LOOP: where to cut the last sentence so it runs back into the first line.
+- THE LOOP: the would-you question whose cut-off words run straight into the first line as one sentence.
 Tell it your own way; never reuse another channel's script or phrases.
 
 {{avoid}}
@@ -47,7 +47,7 @@ Tag every beat with its section, in this order:
 2. stakes (1–2 beats): "You see," the stakes (step 2).
 3. doubt (2–3 beats): the doubters and it getting weirder (steps 3–4).
 4. clues (2–3 beats): the clues, time moving (step 4).
-5. payoff (2–4 beats, starting by the 85th spoken word, about 30 s in): the turn, the fallout, the real trick explained, cut off mid-sentence (steps 5–7).
+5. payoff (2–4 beats, starting by the 85th spoken word, about 30 s in): the turn, the fallout, the real trick explained, then the would-you question cut off into the first line (steps 5–7).
 
 How it sounds:
 - Third person ("he" or "she", whoever the real person was), past tense for the very first line, then present tense, like telling a friend something that happened ("So, the second his boss leaves, he walks straight to the bank.").
@@ -76,5 +76,5 @@ Field meanings for this style:
 - analogy: the story in a few words.
 - analogy_breaks_down: what really happened in two plain sentences, and where the story simplifies it (not narrated; for the fact check and the description).
 - flagged_claims: every fact the story relies on (the person, the amounts, the dates, the outcome), plus which spoken lines are dramatized.
-- pinned_comment: playful and easy to answer in a few words, tied to the story: a "wrong answers only" prompt ("Wrong answers only: how did the inspectors miss the water?") or a would-you question (would they have fallen for it, what they'd have done). Never "let me know in the comments", "like and subscribe" or a yes/no about the video itself.
+- pinned_comment: the narrator's closing would-you question, written out in full so viewers know where to answer ("Would you have caught the oil dealer? Be honest"), or, if it reads better, a playful prompt easy to answer in a few words, tied to the story: a "wrong answers only" prompt ("Wrong answers only: how did the inspectors miss the water?") or a would-you question (would they have fallen for it, what they'd have done). Never "let me know in the comments", "like and subscribe" or a yes/no about the video itself.
 {{note}}

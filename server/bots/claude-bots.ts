@@ -92,7 +92,8 @@ export const twistAt = (beats: { section?: string; narration: string }[]) => spo
 // is the narrator turning to lecture the viewer.
 export function lecturesViewer(beats: { section?: string; narration: string }[]): boolean {
   const payoff = beats.filter((b) => b.section === "payoff").map((b) => b.narration).join(" ");
-  const said = payoff.replace(/\[[^\]]*\]/g, " ").replace(/"[^"]*"|“[^”]*”/g, " ").replace(/\byou see\b/gi, " ");
+  // The closing would-you question that loops into the hook ("So, would YOU have caught him, if") is allowed.
+  const said = payoff.replace(/\[[^\]]*\]/g, " ").replace(/"[^"]*"|“[^”]*”/g, " ").replace(/\byou see\b/gi, " ").trim().replace(/\b(would|could) you\b[^.!?]*\??$/i, " ");
   return /\byou(r|'re|'ll|'ve)?\b/i.test(said);
 }
 

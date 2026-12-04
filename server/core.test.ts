@@ -975,6 +975,8 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   const pay = (narration: string) => [{ section: "doubt", narration: "\"Did you just get scammed?\"" }, { section: "payoff", narration }];
   assert.equal(lecturesViewer(pay("[serious] You see, the number in your app on payday isn't really yours.")), true);
   assert.equal(lecturesViewer(pay("[serious] You see, the fifteen hundred in his roommate's app was never really his. \"You'll see,\" he says.")), false);
+  assert.equal(lecturesViewer(pay("[eager] You see, the tanks were seawater under an inch of oil. [steady brisk pace teasing] So, would YOU have caught him, if")), false);
+  assert.equal(lecturesViewer(pay("Would you have caught him? Your bank does the same thing.")), true); // only as the last line
   assert.deepEqual(repeats("[playful] Pizza on the card, payday's Friday. Dinner on the card, payday's Friday. Lunch on the card."), ["on the card"]);
   assert.deepEqual(repeats("Your $2,000 lands at six, and by noon rent, the car and your phone have taken $1,690."), []);
 });
