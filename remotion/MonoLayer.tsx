@@ -189,16 +189,19 @@ export function MonoCaptions({ words, scenes, music, calm = false, story = false
   }, [words, story]);
   const drop = useMemo(() => dropAt(scenes), [scenes]);
   const head = scenes[0]?.headline;
-  if (head && now < HEADLINE_SECS) return <Headline text={head} hgt={hgt} />;
+  const sub = scenes[0]?.subline && now < SUBLINE_SECS ? <Subline text={scenes[0].subline} now={now} /> : null;
+  if (head && now < HEADLINE_SECS) return <><Headline text={head} hgt={hgt} />{sub}</>;
   const g = groups.find((x, i) => now >= x[0].start - 0.03 && now < (groups[i + 1]?.[0].start ?? x.at(-1)!.end + 0.4));
   const scene = g && scenes[g[0].scene];
   // A word card shows its own words, unless a drawing replaced it.
-  if (!g || !scene || ((scene.component === "Callout" || scene.component === "BigWord") && !drawn[g[0].scene])) return null;
+  if (!g || !scene || ((scene.component === "Callout" || scene.component === "BigWord") && !drawn[g[0].scene])) return sub;
   const hit = scene.hit ? norm(scene.hit.split(" ")[0]) : "";
   const beat = music && !calm ? pulseAt(music, drop, now).k : 0;
   // A long group shrinks to stay on one line: two lines reach down onto the scene's label.
   const fit = Math.min(1, 18 / g.map((w) => w.word).join(" ").length);
   return (
+    <>
+    {sub}
     <div
       style={{
         position: "absolute",
@@ -246,17 +249,29 @@ export function MonoCaptions({ words, scenes, music, calm = false, story = false
         );
       })}
     </div>
+    </>
   );
 }
 
 const HEADLINE_SECS = 1.6;
+const SUBLINE_SECS = 4.5;
+
+// The first scene's tease, small and below the caption band, fading out at SUBLINE_SECS.
+function Subline({ text, now }: { text: string; now: number }) {
+  const o = interpolate(now, [SUBLINE_SECS - 0.4, SUBLINE_SECS], [1, 0], clamp);
+  return (
+    <div style={{ position: "absolute", left: SAFE.side, right: SAFE.side, top: SAFE.top + 270, textAlign: "center", opacity: o }}>
+      <span style={{ font: `400 64px/1.1 ${font.impact}`, color: "#fff", WebkitTextStroke: "5px #000", paintOrder: "stroke fill", textShadow: "0 4px 0 rgba(0,0,0,0.85)" }}>{censor(text).toUpperCase()}</span>
+    </div>
+  );
+}
 
 // The first scene's headline, full size on frame one (no entrance: a swipe decision doesn't wait for it), inverted
 // like a hit word so it reads as the title of what's happening.
 function Headline({ text, hgt }: { text: string; hgt: number }) {
   return (
     <div style={{ position: "absolute", left: SAFE.side - 30, right: SAFE.side - 30, top: SAFE.top + 10, minHeight: 250, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", maxHeight: hgt * 0.25 }}>
-      <span style={{ font: `400 ${text.length > 14 ? 104 : 124}px/1.05 ${font.impact}`, color: "#000", background: "#fff", padding: "4px 20px", boxShadow: "0 0 40px rgba(255,255,255,0.6)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
+      <span style={{ font: `400 ${Math.min(124, Math.floor(2000 / text.length))}px/1.05 ${font.impact}`, color: "#000", background: "#fff", padding: "4px 20px", boxShadow: "0 0 40px rgba(255,255,255,0.6)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
         {censor(text).toUpperCase()}
       </span>
     </div>

@@ -21,8 +21,9 @@ export type ClaudeOpts<T extends z.ZodType> = {
   signal?: AbortSignal;
 };
 
-// Never pass API credentials through: claude must bill the user's subscription, not the API.
+// By default strip API credentials so claude bills the subscription; CLAUDE_BILLING=api keeps ANTHROPIC_API_KEY.
 export function claudeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (env.CLAUDE_BILLING === "api") return env;
   const { ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ...rest } = env;
   return rest;
 }

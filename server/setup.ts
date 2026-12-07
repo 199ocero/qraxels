@@ -21,7 +21,7 @@ for (const [cmd, fix] of [
   const r = has(cmd);
   r.status === 0 ? ok(`${cmd} ${r.stdout.trim().split("\n")[0]}`) : bad.push(`${cmd} missing → ${fix}`);
 }
-if (process.env.ANTHROPIC_API_KEY) console.log("  ! ANTHROPIC_API_KEY is set in your shell. The bots strip it so Claude Code uses your subscription login.");
+if (process.env.ANTHROPIC_API_KEY && process.env.CLAUDE_BILLING !== "api") console.log("  ! ANTHROPIC_API_KEY is set in your shell. The bots strip it so Claude Code uses your subscription login.");
 if (bad.length) {
   console.log("\nFix these, then run `npm run setup` again:\n" + bad.map((b) => `  ✘ ${b}`).join("\n") + "\n");
   process.exit(1);

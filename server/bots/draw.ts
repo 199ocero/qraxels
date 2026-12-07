@@ -49,6 +49,15 @@ export function checkDrawing(code: string, cast?: string[]): string[] {
   return out;
 }
 
+// True when a drawing has a non-grey colour (a hex whose channels differ): a Short never has an all black-and-white scene
+// (user, 2026-12-05). shortcut: only hex colours count, upgrade if drawings start using rgb()/hsl() or named colours.
+export function hasColour(code: string): boolean {
+  return [...code.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)].some(([, h]) => {
+    const c = h.length === 3 ? [...h].map((x) => parseInt(x + x, 16)) : [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    return Math.max(...c) - Math.min(...c) > 40;
+  });
+}
+
 // Each hooded(...) call's arguments / <Figure …> tag, found by matching brackets from where `re` matches.
 function calls(code: string, re: RegExp): string[] {
   const out: string[] = [];
@@ -136,7 +145,7 @@ export async function drawScenes(state: State, v: VoicedScenes, todo: { i: numbe
         // Every calm-style scene is a 3D world (prompts/draw-3d.md); the motivation style keeps its flat look, and so do
         // B&W Shorts: flat white line art on black, like the Shorts the audience already watched (user, 2026-12-03).
         prompt: fill("draw", vars, note, ...(state.layout === "long" ? ["long"] : [])) + (state.layout !== "short" && (s.in3d || state.layout !== "mono") ? `\n${fill("draw-3d", vars)}\n${fill("draw-sounds", vars)}` : "") + (state.layout === "short" ? `\n${fill("draw-short", vars)}\n${fill("draw-sounds", vars)}` : "") + (state.layout === "explained" ? fill("draw-story", vars) : ""), // explained = story Shorts; Shorts are flat 2D but still get real sound
-        schema: Drawing.superRefine((x, ctx) => checkDrawing(x.code, cast.map((m) => m.name)).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))),
+        schema: Drawing.superRefine((x, ctx) => [...checkDrawing(x.code, cast.map((m) => m.name)), ...(state.layout === "short" && !hasColour(x.code) ? ["every colour in it is grey; a Short has at least one real colour in every scene (the story's material, the cash, a glowing stamp), with its glow"] : [])].forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message }))),
         signal,
       });
       // Long videos' drawings are made for both canvases; the marker tells their Shorts to play them as they are.
@@ -157,12 +166,17 @@ export async function drawScenes(state: State, v: VoicedScenes, todo: { i: numbe
   return failed;
 }
 
+// The opening scene plus the first payoff scene (the reveal): the pieces a Short's cover is rebuilt from.
+const firstScene = (id: string) => {
+  const scenes = existsSync(dir(id, "scenes.json")) ? readJson<{ scenes: { purpose?: string }[] }>(dir(id, "scenes.json")).scenes : [];
+  const reveal = scenes.findIndex((x) => x.purpose === "payoff");
+  return [...new Set([0, reveal].filter((i) => i >= 0))].flatMap((i) => (existsSync(drawPath(id, i)) ? [`// scene ${i + 1}\n${readFileSync(drawPath(id, i), "utf8").trim()}`] : [])).join("\n\n") || "(not drawn yet)";
+};
+
 // A drawn thumbnail (prompts/cover.md): projects/{id}/covers/{name}.tsx, compiled. An existing file is kept (redraw by
 // deleting it, or edit it by hand); null when it can't be drawn, so the frame-and-title cover is used instead.
 // `others`: the titles of the covers drawn beside this one (a long video's Shorts), so each gets its own idea.
 // A Short's cover matches its video: the opening scene's drawing is its style reference (prompts/cover-short.md).
-const firstScene = (id: string) => (existsSync(dir(id, "draw", "scene-01.tsx")) ? readFileSync(dir(id, "draw", "scene-01.tsx"), "utf8").trim() : "(not drawn yet)");
-
 export async function drawCover(state: State, name: string, title: string, lines: string[], wide: boolean, signal: AbortSignal, others = "", note?: string): Promise<string | null> {
   const f = dir(state.id, "covers", `${name}.tsx`);
   // A note (from the phone-size check) redraws a cached cover; if that fails, the old one stays.

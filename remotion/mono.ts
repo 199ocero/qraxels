@@ -612,7 +612,7 @@ export function sfxCues(scenes: SceneLike[], words: WordLike[] = [], seed = 0, c
     const dur = Math.max(0.5, (s.end ?? at + 3) - at);
     const props = (s.props ?? {}) as { stat?: unknown; label?: string; steps?: string[]; items?: string[]; trend?: string; events?: unknown[] };
     if (i === 0) accent(1, SFX.sub, at, 0.45);
-    else if (at === drop) (accent(0, SFX.riser, at, 0.35), accent(0, SFX.sub, at, 0.7));
+    else if (at === drop) (accent(0, SFX.riser, at, 0.35), accent(0, SFX.sub, at, 0.3)); // 0.7 buried the first words of the turn (user, 2026-12-04)
     else if (s.purpose === "payoff") accent(1, SFX.sub, at, 0.6);
     else if (transitionFor(i, s, seed, calm) === "whip") accent(5, SFX.whoosh, at, 0.22);
     // Things appearing, at the frames Mono.tsx animates them.

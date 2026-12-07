@@ -38,7 +38,7 @@ async function local(id: string, args: string[], activity: (l: string) => void, 
 // v4 reads a story at ~3.2 words/s; RicksClips-like pace is ~3.5.
 const STORY_TEMPO = 1.1;
 // B&W Shorts pack more context into ~40 s, so they're sped up more: 1.25x (user's pick, 2026-12-03,
-// ~4 words/s); SHORT_TEMPO in .env overrides it (1.0–1.5, Inworld's max; the "ricks" voice: 1.5 reads ~3.2 words/s, 1.3 ~2.8 — the user's pick, 2026-12-04)
+// ~4 words/s); SHORT_TEMPO in .env overrides it (1.0–1.5, Inworld's max; the "ricks" voice: 1.5 reads ~3.2 words/s, 1.3 ~2.8, 1.15 ~2.5 — the user's pick, 2026-12-05: 1.3 sounded flat)
 export const shortTempo = (v = process.env.SHORT_TEMPO) => Math.min(1.5, Math.max(1, Number(v) || 1.25));
 export const untagged = (t: string) => t.replace(/\[[^\]]*\]/g, " ");
 
@@ -131,6 +131,8 @@ const NONVERBAL = /^(laugh|chuckle|giggle|cackle|snort|scoff|breathe|sigh|gasp|p
 // The steering instruction in force at the end of a text (Inworld keeps a [tag] on until the next one).
 export const lastSteer = (t: string) => [...t.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]).filter((x) => !NONVERBAL.test(x.trim())).at(-1);
 // Scenes grouped into as few requests as fit Inworld's 2,000-character limit (with room for a carried tag), in order.
+// Characters per Short part, tags included (~10 s spoken): Inworld's voice dulls over a longer take.
+export const SHORT_PART = 450;
 export function takesOf(texts: string[], max = 1800): number[][] {
   const out: number[][] = [];
   texts.forEach((x, i) => {
@@ -181,8 +183,9 @@ export function tightenPauses(clip: Int16Array, words: Word[], t0: number, max =
 
 async function inworld(id: string, scenes: Scenes["scenes"], layout: string, activity: (l: string) => void, signal: AbortSignal) {
   const mono = layout === "mono";
-  // B&W Shorts are read as one take (split only past the length limit) with the script's own steering tags, sped up like
-  // the ElevenLabs take; scene-by-scene clips sounded stop-start (2026-11-27). Other layouts keep one request per scene.
+  // B&W Shorts are read in parts of ~10 s (SHORT_PART) with the script's own steering tags, sped up like the ElevenLabs
+  // take; scene-by-scene clips sounded stop-start (2026-11-27), and one whole take went dull after the first seconds
+  // (2026-12-05: the same line alone was 5 dB crisper in 2-8 kHz). Other layouts keep one request per scene.
   const short = layout === "short";
   const key = process.env.INWORLD_API_KEY;
   const voiceId = (mono && process.env.INWORLD_VOICE_ID_MONO) || process.env.INWORLD_VOICE_ID || "Dennis";
@@ -192,7 +195,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
   const timings: Timing[] = [];
   const sent: string[] = [];
   let t = 0;
-  const takes = short ? takesOf(scenes.map((s) => s.narration)) : scenes.map((_, i) => [i]);
+  const takes = short ? takesOf(scenes.map((s) => s.narration), SHORT_PART) : scenes.map((_, i) => [i]);
   for (const [k, take] of takes.entries()) {
     const s = scenes[take.at(-1)!];
     activity(takes.length === 1 ? "speaking the story in one take" : `speaking ${short ? "part" : "scene"} ${k + 1}/${takes.length}`);

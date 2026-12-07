@@ -25,6 +25,12 @@ export function Thumbnail({ cover, ...props }: ThumbnailProps) {
       {/* The glow, grain and spotlight filters the cover refers to by id. */}
       <svg width={0} height={0} style={{ position: "absolute" }}><Defs /></svg>
       <Drawn i={-1} js={cover} fallback={<Framed {...props} />} props={{ w, h, title: props.title, cast: props.video.cast ?? {} } as never} />
+      {/* B&W Shorts: film grain over the whole cover, not only its backdrop (user, 2026-12-04). */}
+      {props.video.short && (
+        <svg width={w} height={h} style={{ position: "absolute", mixBlendMode: "overlay" }}>
+          <rect width={w} height={h} filter="url(#grain)" opacity={0.55} />
+        </svg>
+      )}
     </AbsoluteFill>
   );
 }

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { bundle } from "@remotion/bundler";
@@ -121,6 +122,18 @@ export async function renderStills(serveUrl: string, props: ExplainerProps, outD
   }
 }
 
+// The edges of a Short's still left empty black ("top", "bottom"): fewer than half the pixels in the top or bottom 8% are
+// lit. Facebook treats such bands as letterboxing (2026-12-06). shortcut: checks the 50% still only, upgrade if camera
+// moves start opening bands at other moments.
+export function blackEdges(still: string): string[] {
+  const lit = (a: number) => {
+    const r = spawnSync("ffmpeg", ["-v", "error", "-i", still, "-vf", `crop=iw:ih*0.08:0:ih*${a},scale=54:-1,format=gray`, "-f", "rawvideo", "-"]);
+    if (r.error || !r.stdout?.length) return 1; // no ffmpeg or unreadable still: don't redraw on a failed check
+    return r.stdout.filter((v) => v > 18).length / r.stdout.length;
+  };
+  return [lit(0) < 0.5 && "top", lit(0.92) < 0.5 && "bottom"].filter((x): x is string => !!x);
+}
+
 // The listed scenes on the vertical canvas (props from tallOf), probed 20%, 50% and 85% in (drawings move things in and
 // out, and the camera moves): small stills in outDir; returns scene → the first problem the probe logged.
 export async function probeTall(serveUrl: string, props: ExplainerProps, only: number[], outDir: string, activity: (l: string) => void = () => {}) {
@@ -192,6 +205,14 @@ const buildRemotion: Job = async ({ state, note, activity, signal }) => {
         if (failed.has(i)) continue;
         if (round === 1) redo.push({ i, note: `In your last drawing of this scene the camera didn't show the cast: ${e}. Put the camera on the open side of the set, with nothing solid between it and the faces, and every named character's head inside the frame for the whole shot.` });
         fixed.push(`scene ${i + 1}: the camera couldn't see the cast, ${round === 1 ? "redrawn" : "left as is"}`);
+      }
+      // B&W Shorts: a drawing whose place stops short of the canvas edges, leaving black bands, is redrawn once.
+      if (state.layout === "short") for (const [i, still] of stills.entries()) {
+        if (failed.has(i) || blocked.has(i) || !props.drawn![i]) continue;
+        const edges = blackEdges(still);
+        if (!edges.length) continue;
+        if (round === 1) redo.push({ i, note: `Your last drawing of this scene left the ${edges.join(" and ")} of the 1080x1920 canvas empty black, which Facebook reads as letterboxing. Fill the whole canvas: a full-canvas base rect, the wall up to y 0 and the floor down to y 1920 (see "THE PLACE FILLS THE WHOLE 1080x1920 CANVAS").` });
+        fixed.push(`scene ${i + 1}: black band at the ${edges.join(" and ")}, ${round === 1 ? "redrawn" : "left as is"}`);
       }
       // Long videos: each drawing must fit the 16:9 frame and, laid out again, its vertical Short. Round 1 redraws one that
       // doesn't (crashed ones are already being redrawn); round 2 pans the Short across it, or reports a wide cut-off.
@@ -494,7 +515,7 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
       try {
         await renderStill({ serveUrl, composition: withProps({ video, title: t, cover: c }), chromiumOptions, envVariables, frame: 0, output: dir(state.id, small), imageFormat: "jpeg", jpegQuality: 90, scale: px / composition.width });
         activity(`checking ${name === "video" ? "the thumbnail" : name} at phone size`);
-        const check = await runClaude({ model: SONNET, prompt: fill("cover-check", { file: small, title: t, px: String(px), colour: video.story ? "- anything besides the characters and the one hero object is in colour (the background, rays and words must be black, white and greys)." : state.layout === "short" ? "- anything besides the glowing money substance (water, oil, gold or cash) is in colour, or that glow isn't the brightest thing that reads first.\n(This cover has no words on purpose: never ask for any.)" : "- there is any colour: it must be black, white and greys only." }), schema: CoverCheck, tools: ["Read"], cwd: dir(state.id), signal });
+        const check = await runClaude({ model: SONNET, prompt: fill("cover-check", { file: small, title: t, px: String(px), colour: video.story ? "- anything besides the characters and the one hero object is in colour (the background, rays and words must be black, white and greys)." : state.layout === "short" ? "- the swap from the hook (the cheap thing posing as the valuable one: the steel under the NICKEL sticker, the copper under the gold) doesn't read first; a cover of only cash fails.\n- anything besides the glowing money substance, the materials of the trick (water, oil, gold, copper or cash, each in its real colour) and the fake label the con uses (the yellow NICKEL sticker) is in colour.\n(No captions on purpose: never ask for a title or slogan. Words painted on the video's own objects, like a STEEL stencil or a NICKEL sticker, belong there.)" : "- there is any colour: it must be black, white and greys only." }), schema: CoverCheck, tools: ["Read"], cwd: dir(state.id), signal });
         if (check.ok) return c;
         activity(`redrawing: ${check.note.slice(0, 60)}`);
         return (await drawCover(state, name, t, lines, !!video.wide, signal, others, `At phone size (${px} px wide) your last cover didn't read: ${check.note}`)) ?? c;

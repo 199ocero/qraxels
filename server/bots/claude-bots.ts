@@ -104,6 +104,19 @@ export function lecturesViewer(beats: { section?: string; narration: string }[])
   return /\byou(r|'re|'ll|'ve)?\b/i.test(said);
 }
 
+// Line 2 plays at 4–8 s, when Facebook viewers decide to stay: copper's "eighty-three tons … THREE billion" held 85% at 5 s,
+// wine's number-free "the rarest old French wine" fell to 76% (2026-12-05). True when a stakes line has no amount or quantity.
+// Both Facebook curves (2026-12-05) lost the most viewers at 0:04, when line 2 opened on "You SEE,": two empty words right
+// after the hook had finished its thought. "You see" is kept for the payoff's reveal.
+export const seeFirst = (t: string) => /^\W*you see\b/i.test(t.replace(/\[[^\]]*\]/g, " ").trim());
+// Spoken words after the payoff's first beat (the turn): both curves stayed flat until the bust, then bled for 10–18 s.
+export const AFTER_TURN_MAX = 40; // ~14 s at ~2.8 words/s; copper had 63, wine 58
+export const afterTurn = (beats: { section?: string; narration: string }[]) => {
+  const i = beats.findIndex((b) => b.section === "payoff");
+  return i < 0 ? 0 : spoken(beats.slice(i + 1).map((b) => b.narration).join(" "));
+};
+export const noScale = (t: string) => !/\d{2,}|\d\s?(k|m|bn?)\b|\b(dozens?|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|trillions?|tons?)\b/i.test(t.replace(/\[[^\]]*\]/g, " "));
+
 // Openers viewers have learned to swipe past (swipe-ratio guide, 2026-12-03): the hook names who did it by what they are.
 export const genericHook = (t: string) => /^\W*(he|she|they|this (guy|man|woman|dude)|bro|you won'?t believe|imagine|what if|isn'?t it crazy)\b/i.test(t.replace(/\[[^\]]*\]/g, " ").trim());
 
@@ -127,6 +140,11 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         const hookWords = spoken(x.beats[0]?.narration ?? "");
         if (state.layout === "short" && hookWords > HOOK_MAX_WORDS) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook is ${hookWords} words; cut it to ${HOOK_MAX_WORDS} or fewer so the whole contradiction is spoken in about 3 seconds` });
         if (state.layout === "short" && genericHook(x.beats[0]?.narration ?? "")) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook opens on a generic "${x.beats[0].narration.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ")}"; open on who did it in one to three words you can picture ("An oil dealer…", "A broke ice farmer…")` });
+        const stakes = x.beats.find((b) => b.section === "stakes");
+        if (state.layout === "short" && stakes && seeFirst(stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the line after the hook opens on "You see,"; both Facebook Shorts lost the most viewers on exactly those two words at 0:04. Open straight on the new danger ("One cut into ANY of his eighty-three tons of bars means PRISON…") and keep "You see," for the payoff` });
+        const tail = afterTurn(x.beats);
+        if (state.layout === "short" && tail > AFTER_TURN_MAX) ctx.addIssue({ code: "custom", path: ["beats"], message: `${tail} spoken words come after the turn (the payoff's first beat); cut them to ${AFTER_TURN_MAX} or fewer (fallout, the one fact worth sending, the would-you line), because viewers stay through the suspense and leave once the bust is shown` });
+        if (state.layout === "short" && stakes && noScale(stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the stakes line after the hook has no number; give it a bigger, concrete amount than the hook (how much of the fake, how much money rides on it: "eighty-three tons of bars back nearly THREE billion dollars in loans"), because Facebook viewers decide at 4–8 s` });
         const turn = twistAt(x.beats);
         if (state.layout === "short" && turn > TWIST_BY_WORDS) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff starts after ${turn} spoken words; bring the turn (how he got caught, the moment of truth) in by word ${TWIST_BY_WORDS}, about 30 s, so brand-new viewers are still watching` });
         if (state.layout === "short" && lecturesViewer(x.beats)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff turns to the viewer ("you", "your"); keep the reveal about him and the people in the story, and let the viewer make the link themselves` });
@@ -220,9 +238,9 @@ function verdictOf(id: string, claim: string): string {
 export function writeScript(id: string, s: Script): number {
   writeJson(dir(id, "script.json"), s);
   const words = s.beats.map((b) => b.narration.replace(/\[[^\]]*\]/g, " ")).join(" ").split(/\s+/).filter(Boolean).length; // [tags] aren't spoken
-  // Measured speaking rates: motivation is read fast, the calm styles at ~2.25 words/s with their pauses.
+  // Measured speaking rates: Shorts ~3.1 words/s (nickel, RBA videos at SHORT_TEMPO 1.15), the calm styles ~2.25 with their pauses.
   const layout = load(id).layout;
-  const secs = Math.round(words / (layout === "mono" ? 2.5 : layout === "short" ? 3.8 : 2.25));
+  const secs = Math.round(words / (layout === "mono" ? 2.5 : layout === "short" ? 3.1 : 2.25));
   writeFileSync(
     dir(id, "script.md"),
     [

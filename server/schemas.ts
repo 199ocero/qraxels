@@ -76,9 +76,10 @@ const scriptOf = (min: number, max: number, secs: string) =>
 export const Script = scriptOf(240, 320, "90–120");
 // Explained and built: read calmly with pauses at ~2.25 words/s (measured), so 210–270 words fill 95–120 s.
 export const ExplainedScript = scriptOf(210, 270, "95–120");
-// Shorts: a story in full sentences, one Inworld take in the "ricks" voice at SHORT_TEMPO 1.3 (~2.8 words/s, measured
-// 2026-12-04), so 135–160 words is ~48–58 s. The 59 s oil Short held 73.6% average viewed (YouTube, 2026-12-04): length isn't the problem.
-export const ShortScript = scriptOf(135, 160, "48–58");
+// Shorts: a story in full sentences, one Inworld take in the "ricks" voice at SHORT_TEMPO 1.15 (~2.5 words/s; 1.3 read ~2.8, measured
+// 2026-12-04), so 120–150 words is ~43–54 s. Facebook (2026-12-05): copper and wine both held flat through the suspense
+// and bled after the reveal, so the tail after the reveal is cut (AFTER_TURN_MAX), which shortens the whole Short.
+export const ShortScript = scriptOf(120, 150, "43–54");
 // Story Shorts: told fast (~3.3 words/s like the reference channel, short pauses), 200–240 words is 60–75 s.
 export const StoryScript = scriptOf(200, 240, "60–75").superRefine((s, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["cast"], message });
@@ -245,6 +246,9 @@ export const Scene = z
     // Shorts, first scene only: 2–4 words held on screen for the first HEADLINE_SECS in place of the word captions,
     // so the contradiction reads before anyone swipes (the oil Short opened on "HE", "GIANT"; user, 2026-12-03).
     headline: z.string().min(1).max(24).optional(),
+    // Shorts, first scene only, optional: a small tease under the captions for the first SUBLINE_SECS ("WAIT FOR WHAT'S
+    // INSIDE"), so viewers hold for a payoff that lands at ~30 s (Facebook creator assistant, 2026-12-07).
+    subline: z.string().min(1).max(32).optional(),
     sfx: z.enum(SCENE_SFX).optional(),
     camera: z.enum(CAMERAS).optional(),
     // How the line is delivered: the music and effects dip under calm and quiet lines (remotion/mono.ts ENERGY_DB).

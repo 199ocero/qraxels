@@ -37,11 +37,11 @@ test("schemas accept valid output and reject bad output", () => {
   };
   assert.ok(Script.safeParse(script).success);
   assert.ok(!Script.safeParse({ ...script, estimated_seconds: 20 }).success);
-  // Shorts: 135–160 words (~48–58 s at ~2.8 words/s); longer or shorter is refused.
+  // Shorts: 120–150 words (~43–54 s at ~2.8 words/s); longer or shorter is refused.
   const short = { ...script, estimated_seconds: 50, beats: Array(6).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
   assert.ok(ShortScript.safeParse(short).success);
   assert.ok(!ShortScript.safeParse({ ...short, beats: Array(7).fill(short.beats[0]) }).success); // 175 words, ~62 s
-  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(5).fill(short.beats[0]) }).success); // 125 words
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(4).fill(short.beats[0]) }).success); // 100 words
   assert.match(JSON.stringify(ShortScript.safeParse(script).error?.issues), /275 words/);
   const long = { ...script, beats: Array(14).fill(script.beats[0]) }; // 350 words, over 2 min
   assert.match(JSON.stringify(Script.safeParse(long).error?.issues), /350 words/);
@@ -111,6 +111,7 @@ test("built style: its own script prompt with a rotating structure, its own calm
 test("claude env strips API credentials", () => {
   const env = claudeEnv({ ANTHROPIC_API_KEY: "sk", ANTHROPIC_AUTH_TOKEN: "t", PATH: "/bin" });
   assert.deepEqual(env, { PATH: "/bin" });
+  assert.equal(claudeEnv({ ANTHROPIC_API_KEY: "sk", CLAUDE_BILLING: "api" }).ANTHROPIC_API_KEY, "sk", "api billing keeps the key");
 });
 
 test("activity lines come from tool use", () => {
@@ -967,7 +968,16 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   assert.deepEqual(sloppy("LendingTree found 47% of people paid late."), ["47%"]);
   assert.deepEqual(sloppy("So next time your phone buzzes on a Friday morning, remember:"), []);
   assert.deepEqual(sloppy("Your mom called, and you see, it's called a float."), []); // naming the trick casually, story-style, is fine
-  const { repeats, lecturesViewer, runs, spoken, TWIST_BY_WORDS, twistAt, genericHook } = await import("./bots/claude-bots.ts");
+  const { repeats, lecturesViewer, runs, spoken, TWIST_BY_WORDS, twistAt, genericHook, noScale, seeFirst, afterTurn } = await import("./bots/claude-bots.ts");
+  assert.equal(noScale("[steady brisk pace eager] You SEE, he sells it as the rarest old French wine, [tense] so one fake bottle means PRISON."), true); // wine: no amount
+  assert.equal(noScale("You SEE, his eighty-three tons of \"pure gold\" bars back nearly THREE billion dollars in loans."), false);
+  assert.equal(noScale("You see, those tanks back loans worth $180M."), false);
+  assert.equal(noScale("[steady brisk pace loud and punchy full of disbelief] one bar"), true); // tags aren't spoken
+  assert.equal(seeFirst("[steady brisk pace eager] You SEE, his eighty-three tons of bars back THREE billion."), true); // both Shorts lost the most at 0:04, on this
+  assert.equal(seeFirst("[steady brisk pace tense] One cut into ANY of his eighty-three tons of bars means PRISON."), false);
+  const w = (section: string, n: number) => ({ section, narration: "[tense] " + Array(n).fill("w").join(" ") });
+  assert.equal(afterTurn([w("hook", 15), w("clues", 70), w("payoff", 20), w("payoff", 30), w("payoff", 33)]), 63); // copper's tail
+  assert.equal(afterTurn([w("hook", 15), w("clues", 70)]), 0);
   assert.equal(genericHook("[steady brisk pace hushed] He pumped WATER into his oil tanks, and banks lent him millions."), true);
   assert.equal(genericHook("You won't believe what this guy did"), true);
   assert.equal(genericHook("An oil dealer pumped WATER into his tanks, and banks lent him millions."), false);
@@ -985,6 +995,14 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   assert.equal(lecturesViewer(pay("Would you have caught him? Your bank does the same thing.")), true); // only as the last line
   assert.deepEqual(repeats("[playful] Pizza on the card, payday's Friday. Dinner on the card, payday's Friday. Lunch on the card."), ["on the card"]);
   assert.deepEqual(repeats("Your $2,000 lands at six, and by noon rent, the car and your phone have taken $1,690."), []);
+});
+
+test("Shorts: a drawing with only greys has no colour", async () => {
+  const { hasColour } = await import("./bots/draw.ts");
+  assert.equal(hasColour('fill="#2a2a2a" stroke="#ddd" color="#d8d8d8"'), false);
+  assert.equal(hasColour('fill="#ffb52e"'), true); // gold
+  assert.equal(hasColour('fill="#4ade80"'), true); // cash
+  assert.equal(hasColour('fill="#c74"'), true); // short hex copper
 });
 
 test("Inworld Shorts: one take unless past the length limit, and a later part starts in the delivery the last one ended in", async () => {
@@ -1018,4 +1036,17 @@ test("drawing kit: k01 stays clamped with a bare easing, the drawing's camera ea
   assert.equal(camAt(0, keys), "translate(540 960) scale(1) translate(-540 -960)");
   assert.equal(camAt(40, keys), "translate(540 960) scale(2) translate(-550 -1150)");
   assert.equal(camAt(40, [[0, 0, 0, 2]]), "translate(540 960) scale(2) translate(-270 -480)"); // corner focus kept inside
+});
+
+test("blackEdges flags a Short still whose set stops short of the top and bottom", async () => {
+  const { blackEdges } = await import("./bots/remotion.ts");
+  const { spawnSync } = await import("node:child_process");
+  const d = mkdtempSync(join(tmpdir(), "edges-"));
+  const make = (name: string, vf: string) => {
+    spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=0x2a2a2a:s=540x960", "-vf", vf, "-frames:v", "1", "-y", join(d, name)]);
+    return join(d, name);
+  };
+  assert.deepEqual(blackEdges(make("full.jpeg", "null")), []);
+  assert.deepEqual(blackEdges(make("boxed.jpeg", "drawbox=0:0:iw:150:black:fill,drawbox=0:ih-100:iw:100:black:fill")), ["top", "bottom"]);
+  assert.deepEqual(blackEdges(make("top.jpeg", "drawbox=0:0:iw:150:black:fill")), ["top"]);
 });
