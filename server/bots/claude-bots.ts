@@ -117,6 +117,46 @@ export const afterTurn = (beats: { section?: string; narration: string }[]) => {
 };
 export const noScale = (t: string) => !/\d{2,}|\d\s?(k|m|bn?)\b|\b(dozens?|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|trillions?|tons?)\b/i.test(t.replace(/\[[^\]]*\]/g, " "));
 
+const NUM: Record<string, number> = Object.fromEntries([
+  ..."a one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, i || 1]),
+  ..."twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((w, i) => [w, 20 + 10 * i]),
+  ["an", 1],
+]);
+const SCALE: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, trillion: 1e12 };
+// The number spoken right before a money word ("thirty-six million", "half a MILLION", "4.2 m"), or 0.
+const spokenNumber = (run: string[]) => {
+  let total = 0, cur = 0;
+  run.forEach((w, i) => {
+    if (w === "half") cur += 0.5;
+    else if ((w === "a" || w === "an") && run[i - 1] === "half") return;
+    else if (/^\d/.test(w)) cur += parseFloat(w);
+    else if (w === "hundred") cur = (cur || 1) * 100;
+    else if (SCALE[w]) { total += (cur || 1) * SCALE[w]; cur = 0; }
+    else cur += NUM[w];
+  });
+  return total + cur;
+};
+// The largest amount of money a line says (dollars, pounds, euros, cents), in whole units; 0 when it names none.
+export const topMoney = (t: string) => {
+  const words = t.replace(/\[[^\]]*\]/g, " ").toLowerCase().replace(/(\d),(\d)/g, "$1$2")
+    .replace(/[$£€]\s?(\d[\d.]*)\s?(k|m|bn?|thousand|million|billion|trillion)?\b/g, (_, n, s) => ` ${n} ${s ?? ""} dollars `)
+    .split(/[^a-z0-9.]+/).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
+  let top = 0;
+  words.forEach((w, i) => {
+    if (!/^(dollars?|pounds?|euros?|bucks|cents?)$/.test(w)) return;
+    let j = i;
+    while (j > 0 && (/^\d/.test(words[j - 1]) || words[j - 1] in NUM || words[j - 1] in SCALE || words[j - 1] === "half" || words[j - 1] === "hundred")) j--;
+    top = Math.max(top, spokenNumber(words.slice(j, i)) / (w.startsWith("cent") ? 100 : 1));
+  });
+  return top;
+};
+// Line 2 split the hook's total into a smaller per-item amount: diamonds' hook said four million pounds, line 2 "Each stone is
+// worth half a MILLION pounds", and it lost 39% of viewers at 0:03–0:06 against gold's 14% (Facebook, 2026-12-08).
+export const shrinksMoney = (hook: string, line2: string) => {
+  const [h, l] = [topMoney(hook), topMoney(line2)];
+  return h > 0 && l > 0 && l < h;
+};
+
 // Openers viewers have learned to swipe past (swipe-ratio guide, 2026-12-03): the hook names who did it by what they are.
 export const genericHook = (t: string) => /^\W*(he|she|they|this (guy|man|woman|dude)|bro|you won'?t believe|imagine|what if|isn'?t it crazy)\b/i.test(t.replace(/\[[^\]]*\]/g, " ").trim());
 
@@ -145,6 +185,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         const tail = afterTurn(x.beats);
         if (state.layout === "short" && tail > AFTER_TURN_MAX) ctx.addIssue({ code: "custom", path: ["beats"], message: `${tail} spoken words come after the turn (the payoff's first beat); cut them to ${AFTER_TURN_MAX} or fewer (fallout, the one fact worth sending, the would-you line), because viewers stay through the suspense and leave once the bust is shown` });
         if (state.layout === "short" && stakes && noScale(stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the stakes line after the hook has no number; give it a bigger, concrete amount than the hook (how much of the fake, how much money rides on it: "eighty-three tons of bars back nearly THREE billion dollars in loans"), because Facebook viewers decide at 4–8 s` });
+        if (state.layout === "short" && stakes && shrinksMoney(x.beats[0].narration, stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the line after the hook names less money than the hook (${topMoney(stakes.narration).toLocaleString("en")} after ${topMoney(x.beats[0].narration).toLocaleString("en")}); never split the hook's total into a per-item amount. Give a BIGGER total: how much rides on the whole fake ("eighty-three tons of bars back nearly THREE billion dollars in loans"). The diamond Short's "Each stone is worth half a MILLION pounds" after a four-million hook lost 39% of viewers in three seconds` });
         const turn = twistAt(x.beats);
         if (state.layout === "short" && turn > TWIST_BY_WORDS) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff starts after ${turn} spoken words; bring the turn (how he got caught, the moment of truth) in by word ${TWIST_BY_WORDS}, about 30 s, so brand-new viewers are still watching` });
         if (state.layout === "short" && lecturesViewer(x.beats)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the payoff turns to the viewer ("you", "your"); keep the reveal about him and the people in the story, and let the viewer make the link themselves` });

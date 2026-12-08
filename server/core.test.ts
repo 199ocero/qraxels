@@ -975,6 +975,16 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   assert.equal(noScale("[steady brisk pace loud and punchy full of disbelief] one bar"), true); // tags aren't spoken
   assert.equal(seeFirst("[steady brisk pace eager] You SEE, his eighty-three tons of bars back THREE billion."), true); // both Shorts lost the most at 0:04, on this
   assert.equal(seeFirst("[steady brisk pace tense] One cut into ANY of his eighty-three tons of bars means PRISON."), false);
+  const { topMoney, shrinksMoney } = await import("./bots/claude-bots.ts");
+  assert.equal(topMoney("Thieves swapped thirty-six million dollars of copper"), 36e6);
+  assert.equal(topMoney("[loud] Each stone is worth half a MILLION pounds, so one look"), 5e5);
+  assert.equal(topMoney("worth $4.2M, or £1,500 a bar"), 4.2e6);
+  assert.equal(topMoney("A shy programmer took HALF a cent from every account"), 0.005);
+  assert.equal(topMoney("six THOUSAND tons in three hundred containers"), 0); // not money
+  assert.equal(shrinksMoney("A fake diamond checker swapped seven garden PEBBLES for four million pounds of diamonds.", "Each stone is worth half a MILLION pounds, so one look in the wrong purse means five and a half YEARS in prison."), true);
+  assert.equal(shrinksMoney("A national bank printed a spelling MISTAKE on millions of new fifty-dollar notes.", "Four HUNDRED million of them are printed, worth twenty billion dollars."), false);
+  assert.equal(shrinksMoney("A Chinese jeweller coated COPPER bars in gold, and lenders handed him billions for them.", "His eighty-three tons back THREE billion dollars in loans."), false); // hook names no sum
+  assert.equal(shrinksMoney("Thieves swapped $36M of copper for painted STONES.", "The deal is six THOUSAND tons in over three hundred containers."), false);
   const w = (section: string, n: number) => ({ section, narration: "[tense] " + Array(n).fill("w").join(" ") });
   assert.equal(afterTurn([w("hook", 15), w("clues", 70), w("payoff", 20), w("payoff", 30), w("payoff", 33)]), 63); // copper's tail
   assert.equal(afterTurn([w("hook", 15), w("clues", 70)]), 0);
