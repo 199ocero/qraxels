@@ -72,8 +72,8 @@ export function sloppy(text: string): string[] {
 }
 
 // Voice directions that make the Inworld voice drop to a mumble or a whisper, ~10 dB under the music (user, 2026-12-04:
-// "dont make it low voice"). Returns the offending [tags].
-const QUIET = /\b(low|lower|deep|deeper|hushed|quiet|quietly|soft|softly|whisper\w*|murmur\w*|mumbl\w*|breath|serious|heavy|grave|dry|flat|deadpan|calm|bored|lazy|drawl|sly|somber|sombre)\b/;
+// "dont make it low voice"). Suspense, curious and tense made it fade to a whisper at phrase ends (2026-12-08). Returns the offending [tags].
+const QUIET = /\b(low|lower|deep|deeper|hushed|quiet|quietly|soft|softly|whisper\w*|murmur\w*|mumbl\w*|breath|serious|heavy|grave|dry|flat|deadpan|calm|bored|lazy|drawl|sly|somber|sombre|suspense\w*|curious|tense|mysterious)\b/;
 export function quietTags(text: string): string[] {
   return (text.match(/\[[^\]]*\]/g) ?? []).filter((t) => QUIET.test(t.toLowerCase()));
 }
@@ -90,7 +90,7 @@ export function repeats(text: string): string[] {
 const HOOK_MAX_WORDS = 15;
 // The turn (the payoff's first beat) by ~30 s at ~3.4 words/s: brand-new viewers left the oil Short at 32 s, before its
 // turn at 35–40 s, and YouTube advised moving it to 25–30 s (2026-12-04).
-export const TWIST_BY_WORDS = 85; // ~30 s at the "ricks" voice's ~2.8 words/s (was 100 at ~3.4)
+export const TWIST_BY_WORDS = 125; // ~40 s at ~3.15 words/s: 155–180-word Shorts (45–60 s for Facebook) need ~125 words before the turn (was 85)
 export const spoken = (t: string) => t.replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).length;
 // Spoken words before the first payoff beat.
 export const twistAt = (beats: { section?: string; narration: string }[]) => spoken(beats.slice(0, Math.max(0, beats.findIndex((b) => b.section === "payoff"))).map((b) => b.narration).join(" "));
@@ -110,7 +110,7 @@ export function lecturesViewer(beats: { section?: string; narration: string }[])
 // after the hook had finished its thought. "You see" is kept for the payoff's reveal.
 export const seeFirst = (t: string) => /^\W*you see\b/i.test(t.replace(/\[[^\]]*\]/g, " ").trim());
 // Spoken words after the payoff's first beat (the turn): both curves stayed flat until the bust, then bled for 10–18 s.
-export const AFTER_TURN_MAX = 40; // ~14 s at ~2.8 words/s; copper had 63, wine 58
+export const AFTER_TURN_MAX = 30; // ~11 s; copper had 63, wine 58; chocolate (39) lost ~15 points after its reveal
 export const afterTurn = (beats: { section?: string; narration: string }[]) => {
   const i = beats.findIndex((b) => b.section === "payoff");
   return i < 0 ? 0 : spoken(beats.slice(i + 1).map((b) => b.narration).join(" "));
@@ -158,7 +158,15 @@ export const shrinksMoney = (hook: string, line2: string) => {
 };
 
 // Openers viewers have learned to swipe past (swipe-ratio guide, 2026-12-03): the hook names who did it by what they are.
+// The caption question reads as AI when it's a formatted debate prompt (user, 2026-12-09: "too AI"): a colon or dash
+// setting up two sides, "Who's more to blame", "Be honest", or longer than a quick comment.
+export const botCaption = (t: string) => /[:—–]|who'?s more to blame|be honest|\bor the\b.*\bwho\b/i.test(t) || t.trim().split(/\s+/).length > 14;
 export const genericHook = (t: string) => /^\W*(he|she|they|this (guy|man|woman|dude)|bro|you won'?t believe|imagine|what if|isn'?t it crazy)\b/i.test(t.replace(/\[[^\]]*\]/g, " ").trim());
+
+// Made-up stories must sound like a real news case (user, 2026-12-09): the over-the-top ones ("every account on Earth",
+// a shotgun into a mountain) got 0 shares, and a gun in frame one kept 25.5% past 3 s against chocolate foil's 57%.
+export const cartoonish = (t: string) => /\b(on earth|in the world|trillions?|whole (train|town|city|country|ship|planet|mountain)s?|every (account|bank|person|card|home|house)s?)\b/i.test(t.replace(/\[[^\]]*\]/g, " "));
+export const weapon = (t: string) => /\b(shot ?guns?|shotgunned|guns?|rifles?|pistols?|revolvers?|bullets?|cannons?)\b/i.test(t);
 
 export const script: Job = async ({ state, note, activity, signal }) => {
   const past = pastMono(state, "script.json").slice(-8).map((p) => readJson<Script>(dir(p.id, "script.json")));
@@ -168,7 +176,8 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const angle = state.layout === "built" ? BUILT_ANGLES[n % BUILT_ANGLES.length] : ANGLES[n % ANGLES.length];
   // Long videos are paced by their chapters instead of one section wave.
   const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
-  const research = isStory(state.layout) || state.layout === "long" || state.layout === "short" ? await researched(state, activity, signal) : "";
+  // Shorts are made-up swap stories (2026-12-08): no research, no fact check.
+  const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
   const write = (fix?: string) =>
     runClaude({
       model: OPUS,
@@ -181,9 +190,13 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         if (state.layout === "short" && hookWords > HOOK_MAX_WORDS) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook is ${hookWords} words; cut it to ${HOOK_MAX_WORDS} or fewer so the whole contradiction is spoken in about 3 seconds` });
         if (state.layout === "short" && genericHook(x.beats[0]?.narration ?? "")) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the hook opens on a generic "${x.beats[0].narration.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ")}"; open on who did it in one to three words you can picture ("An oil dealer…", "A broke ice farmer…")` });
         const stakes = x.beats.find((b) => b.section === "stakes");
+        const tall = state.layout === "short" ? x.beats.slice(0, 3).map((b) => b.narration).join(" ") : "";
+        if (tall && cartoonish(tall)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the story sounds impossible ("every account on Earth", "a whole train", "trillions"); make it a con that could run tomorrow as a local news story: one person with a real job, one place, a real-con size (a few hundred bars, one shipment) and amounts to match` });
+        if (state.layout === "short" && x.beats[0] && weapon(x.beats[0].narration + " " + x.beats[0].visual_idea)) ctx.addIssue({ code: "custom", path: ["beats", 0], message: `the first line or picture has a gun; open on one hand faking an everyday object into the valuable thing (wrapping, painting, gluing). The shotgun opening kept 25.5% past 3 s, chocolate in gold foil 57%` });
         if (state.layout === "short" && stakes && seeFirst(stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the line after the hook opens on "You see,"; both Facebook Shorts lost the most viewers on exactly those two words at 0:04. Open straight on the new danger ("One cut into ANY of his eighty-three tons of bars means PRISON…") and keep "You see," for the payoff` });
+        if (state.layout === "short" && x.pinned_comment && botCaption(x.pinned_comment)) ctx.addIssue({ code: "custom", path: ["pinned_comment"], message: `the caption question "${x.pinned_comment}" reads like a bot's debate prompt; write one short line the way a real person reacts under a video, no colon or dash, at most 14 words ("How do you count gold for years and never pick one up?")` });
         const tail = afterTurn(x.beats);
-        if (state.layout === "short" && tail > AFTER_TURN_MAX) ctx.addIssue({ code: "custom", path: ["beats"], message: `${tail} spoken words come after the turn (the payoff's first beat); cut them to ${AFTER_TURN_MAX} or fewer (fallout, the one fact worth sending, the would-you line), because viewers stay through the suspense and leave once the bust is shown` });
+        if (state.layout === "short" && tail > AFTER_TURN_MAX) ctx.addIssue({ code: "custom", path: ["beats"], message: `${tail} spoken words come after the turn (the payoff's first beat); cut them to ${AFTER_TURN_MAX} or fewer (drop the fallout line when the turn already shows the loss; keep "You SEE," + the one fact worth sending + the would-you line), because viewers stay through the suspense and leave once the bust is shown` });
         if (state.layout === "short" && stakes && noScale(stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the stakes line after the hook has no number; give it a bigger, concrete amount than the hook (how much of the fake, how much money rides on it: "eighty-three tons of bars back nearly THREE billion dollars in loans"), because Facebook viewers decide at 4–8 s` });
         if (state.layout === "short" && stakes && shrinksMoney(x.beats[0].narration, stakes.narration)) ctx.addIssue({ code: "custom", path: ["beats"], message: `the line after the hook names less money than the hook (${topMoney(stakes.narration).toLocaleString("en")} after ${topMoney(x.beats[0].narration).toLocaleString("en")}); never split the hook's total into a per-item amount. Give a BIGGER total: how much rides on the whole fake ("eighty-three tons of bars back nearly THREE billion dollars in loans"). The diamond Short's "Each stone is worth half a MILLION pounds" after a four-million hook lost 39% of viewers in three seconds` });
         const turn = twistAt(x.beats);
@@ -192,7 +205,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         const again = state.layout === "short" ? repeats(x.beats.map((b) => b.narration).join(" ")) : [];
         if (again.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `the story repeats itself; say each thing once and use those words for something new that happens: ${again.map((w) => `"${w}"`).join(", ")}` });
         const quiet = state.layout === "short" ? quietTags(x.beats.map((b) => b.narration).join(" ")) : [];
-        if (quiet.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these directions make the voice go low or whisper; rewrite them in a full, normal voice with a clear feeling ("tense and urgent", "firm and emphatic", "shocked"): ${quiet.join(", ")}` });
+        if (quiet.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these directions make the voice go low or whisper; rewrite them in a full, normal voice with a loud, punchy feeling ("loud and urgent", "firm and emphatic", "shocked"): ${quiet.join(", ")}` });
         if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
       }),
@@ -203,7 +216,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   rmSync(dir(state.id, "factcheck.json"), { force: true });
   let checked = "";
   // The calm styles state facts from memory: check each flagged claim on the web; a wrong one goes back to Sky once.
-  if (state.layout !== "mono" && s.flagged_claims.length) {
+  if (state.layout !== "mono" && state.layout !== "short" && s.flagged_claims.length) {
     try {
       let fc = await factCheck(state.topic, s, activity, signal);
       const wrong = fc.claims.filter((c) => c.verdict === "wrong");
@@ -246,10 +259,10 @@ async function researched(state: State, activity: (l: string) => void, signal: A
 export const researchText = (r: Research) =>
   `Research done today (${today()}). Build the video on these facts: they are newer than your memory, so where they differ, they win. When the title or a line says "this year", "now" or "today", use the newest figure here. Anything else you state from memory still goes in flagged_claims.\nWhat's new: ${r.news}\n${r.facts.map((x) => `- ${x.fact} (${x.date})`).join("\n")}\n`;
 
-// Topic ideas for the channel, from this week's news and the season (prompts/pitch.md); never repeats a past topic.
+// Made-up swap-story ideas for the channel (prompts/pitch.md, no web search); never repeats a past topic.
 export async function pitch(signal?: AbortSignal): Promise<Pitch> {
   const past = [...list(), ...listArchived()].map((p) => `- ${p.topic}`).join("\n") || "- none yet";
-  return runClaude({ model: SONNET, prompt: fill("pitch", { today: today(), past }), schema: Pitch, tools: ["WebSearch", "WebFetch"], timeoutMs: 4 * 60_000, signal });
+  return runClaude({ model: SONNET, prompt: fill("pitch", { today: today(), past }), schema: Pitch, timeoutMs: 4 * 60_000, signal });
 }
 
 // Checks each flagged claim with web search (Sonnet: it's lookup work, not writing).

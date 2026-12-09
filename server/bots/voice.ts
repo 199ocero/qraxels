@@ -128,6 +128,7 @@ type InworldAlignment = { words: string[]; wordStartTimeSeconds: number[]; wordE
 
 // Inworld's sounds ([laugh], [sigh]…): one-off noises, not a delivery to carry into the next take.
 const NONVERBAL = /^(laugh|chuckle|giggle|cackle|snort|scoff|breathe|sigh|gasp|pant|huff|grunt|groan|cough|yawn|clear.?throat|gulp|sniff)/i;
+export const dropSounds = (t: string) => t.replace(/\s*\[([^\]]+)\]/g, (m, x) => (NONVERBAL.test(x.trim()) ? "" : m)).trim();
 // The steering instruction in force at the end of a text (Inworld keeps a [tag] on until the next one).
 export const lastSteer = (t: string) => [...t.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]).filter((x) => !NONVERBAL.test(x.trim())).at(-1);
 // Scenes grouped into as few requests as fit Inworld's 2,000-character limit (with room for a carried tag), in order.
@@ -201,7 +202,9 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
     activity(takes.length === 1 ? "speaking the story in one take" : `speaking ${short ? "part" : "scene"} ${k + 1}/${takes.length}`);
     // A later part starts in the delivery the last one ended in.
     const carried = short && k ? lastSteer(sent.join(" ")) : undefined;
-    const text = (carried ? `[${carried}] ` : "") + take.map((i) => scenes[i].narration).join(" ");
+    // Shorts drop Inworld's sound tags: [gasp], [scoff]… came out as heavy breathing (2026-12-08).
+    const said = take.map((i) => scenes[i].narration).join(" ");
+    const text = (carried ? `[${carried}] ` : "") + (short ? dropSounds(said) : said);
     // the last few requests, so each continues the read instead of starting cold (max 5 and 2,000 chars)
     const previousRequests = sent.slice(-5).map((p) => ({ text: p })).filter((_, n, a) => a.slice(n).reduce((m, p) => m + p.text.length, 0) <= 2000);
     const res = await fetch("https://api.inworld.ai/tts/v1/voice", {

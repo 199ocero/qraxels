@@ -77,9 +77,10 @@ export const Script = scriptOf(240, 320, "90–120");
 // Explained and built: read calmly with pauses at ~2.25 words/s (measured), so 210–270 words fill 95–120 s.
 export const ExplainedScript = scriptOf(210, 270, "95–120");
 // Shorts: a story in full sentences, one Inworld take in the "ricks" voice at SHORT_TEMPO 1.15 (~2.5 words/s; 1.3 read ~2.8, measured
-// 2026-12-04), so 120–150 words is ~43–54 s. Facebook (2026-12-05): copper and wine both held flat through the suspense
+// 2026-12-04; measured ~3.15 words/s on 2026-12-09: 141 words read in 44.2 s), so 155–180 words is ~49–57 s. Facebook
+// (2026-12-09): "You received 421% more views when posting 45–60 second reels", and five 120–150-word Shorts ended at 43.9–45.0 s. Facebook (2026-12-05): copper and wine both held flat through the suspense
 // and bled after the reveal, so the tail after the reveal is cut (AFTER_TURN_MAX), which shortens the whole Short.
-export const ShortScript = scriptOf(120, 150, "43–54");
+export const ShortScript = scriptOf(155, 180, "49–57");
 // Story Shorts: told fast (~3.3 words/s like the reference channel, short pauses), 200–240 words is 60–75 s.
 export const StoryScript = scriptOf(200, 240, "60–75").superRefine((s, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["cast"], message });

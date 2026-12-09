@@ -37,11 +37,11 @@ test("schemas accept valid output and reject bad output", () => {
   };
   assert.ok(Script.safeParse(script).success);
   assert.ok(!Script.safeParse({ ...script, estimated_seconds: 20 }).success);
-  // Shorts: 120–150 words (~43–54 s at ~2.8 words/s); longer or shorter is refused.
-  const short = { ...script, estimated_seconds: 50, beats: Array(6).fill({ narration: Array(25).fill("word").join(" "), visual_idea: "y" }) };
-  assert.ok(ShortScript.safeParse(short).success);
-  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(7).fill(short.beats[0]) }).success); // 175 words, ~62 s
-  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(4).fill(short.beats[0]) }).success); // 100 words
+  // Shorts: 155–180 words (~49–57 s at ~3.15 words/s); longer or shorter is refused.
+  const short = { ...script, estimated_seconds: 50, beats: Array(7).fill({ narration: Array(24).fill("word").join(" "), visual_idea: "y" }) };
+  assert.ok(ShortScript.safeParse(short).success); // 168 words
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(8).fill(short.beats[0]) }).success); // 192 words, over 60 s
+  assert.ok(!ShortScript.safeParse({ ...short, beats: Array(6).fill(short.beats[0]) }).success); // 144 words, under 45 s
   assert.match(JSON.stringify(ShortScript.safeParse(script).error?.issues), /275 words/);
   const long = { ...script, beats: Array(14).fill(script.beats[0]) }; // 350 words, over 2 min
   assert.match(JSON.stringify(Script.safeParse(long).error?.issues), /350 words/);
@@ -953,7 +953,8 @@ test("Shorts' speed-up stays where speech is still easy to follow", async () => 
 test("Shorts refuse voice directions that make the voice go low or whisper, only inside [tags]", async () => {
   const { quietTags } = await import("./bots/claude-bots.ts");
   assert.deepEqual(quietTags("[steady brisk pace tense and low pitched full of danger] so one cut means PRISON. [steady brisk pace serious and heavy] He gets LIFE."), ["[steady brisk pace tense and low pitched full of danger]", "[steady brisk pace serious and heavy]"]);
-  assert.deepEqual(quietTags("[steady brisk pace tense and urgent] The bars sit low in a deep, dry vault. [gasp] [steady brisk pace loud and high pitched with shock] COPPER!"), []);
+  assert.deepEqual(quietTags("[steady brisk pace loud and urgent] The bars sit low in a deep, dry vault. [gasp] [steady brisk pace loud and high pitched with shock] COPPER!"), []);
+  assert.deepEqual(quietTags("[steady brisk pace curious and building suspense] He cut it. [steady brisk pace tense and urgent] Then"), ["[steady brisk pace curious and building suspense]", "[steady brisk pace tense and urgent]"]);
 });
 
 test("Shorts refuse AI-sounding words in any form, but not plain words that contain them", async () => {
@@ -968,7 +969,12 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   assert.deepEqual(sloppy("LendingTree found 47% of people paid late."), ["47%"]);
   assert.deepEqual(sloppy("So next time your phone buzzes on a Friday morning, remember:"), []);
   assert.deepEqual(sloppy("Your mom called, and you see, it's called a float."), []); // naming the trick casually, story-style, is fine
-  const { repeats, lecturesViewer, runs, spoken, TWIST_BY_WORDS, twistAt, genericHook, noScale, seeFirst, afterTurn } = await import("./bots/claude-bots.ts");
+  const { repeats, lecturesViewer, runs, spoken, TWIST_BY_WORDS, twistAt, genericHook, noScale, seeFirst, afterTurn, botCaption } = await import("./bots/claude-bots.ts");
+  const { cartoonish, weapon } = await import("./bots/claude-bots.ts");
+  assert.equal(cartoonish("A shy programmer took HALF a cent from every account on Earth, and banked BILLIONS."), true);
+  assert.equal(cartoonish("A coin dealer sold CHOCOLATE coins as gold, and buyers paid millions."), false);
+  assert.equal(weapon("A grinning miner shotgunned GOLD DUST into a DEAD mountain"), true);
+  assert.equal(weapon("one hand wraps gold foil around a chocolate disc"), false);
   assert.equal(noScale("[steady brisk pace eager] You SEE, he sells it as the rarest old French wine, [tense] so one fake bottle means PRISON."), true); // wine: no amount
   assert.equal(noScale("You SEE, his eighty-three tons of \"pure gold\" bars back nearly THREE billion dollars in loans."), false);
   assert.equal(noScale("You see, those tanks back loans worth $180M."), false);
@@ -988,12 +994,15 @@ test("Shorts refuse AI-sounding words in any form, but not plain words that cont
   const w = (section: string, n: number) => ({ section, narration: "[tense] " + Array(n).fill("w").join(" ") });
   assert.equal(afterTurn([w("hook", 15), w("clues", 70), w("payoff", 20), w("payoff", 30), w("payoff", 33)]), 63); // copper's tail
   assert.equal(afterTurn([w("hook", 15), w("clues", 70)]), 0);
+  assert.equal(botCaption("Who's more to blame: the dealer, or the inspector who never weighed a tube?"), true);
+  assert.equal(botCaption("Dealer or inspector, who's worse here?"), false);
+  assert.equal(botCaption("How do you count gold for years and never pick one up?"), false);
   assert.equal(genericHook("[steady brisk pace hushed] He pumped WATER into his oil tanks, and banks lent him millions."), true);
   assert.equal(genericHook("You won't believe what this guy did"), true);
   assert.equal(genericHook("An oil dealer pumped WATER into his tanks, and banks lent him millions."), false);
   assert.equal(genericHook("Heiress sold the same castle twice."), false); // "He" only as a whole word
   assert.equal(spoken("[amazed] He got twenty years, was out in seven, and ran ANOTHER scheme"), 12); // tags aren't words
-  assert.equal(TWIST_BY_WORDS, 85);
+  assert.equal(TWIST_BY_WORDS, 125);
   const beat = (section: string, n: number) => ({ section, narration: "[tense] " + Array(n).fill("w").join(" ") });
   assert.equal(twistAt([beat("hook", 15), beat("clues", 80), beat("payoff", 40), beat("payoff", 30)]), 95); // tags and payoff not counted
   assert.equal(twistAt([beat("hook", 15), beat("clues", 80)]), 0); // no payoff: the section check reports that
@@ -1016,7 +1025,8 @@ test("Shorts: a drawing with only greys has no colour", async () => {
 });
 
 test("Inworld Shorts: one take unless past the length limit, and a later part starts in the delivery the last one ended in", async () => {
-  const { takesOf, lastSteer } = await import("./bots/voice.ts");
+  const { takesOf, lastSteer, dropSounds } = await import("./bots/voice.ts");
+  assert.equal(dropSounds("[tense] Then the prize… [gasp] [loud and shocked] ZZZZZ! [scoff]"), "[tense] Then the prize… [loud and shocked] ZZZZZ!"); // sounds read as heavy breathing
   assert.deepEqual(takesOf(["a".repeat(500), "b".repeat(500), "c".repeat(500)]), [[0, 1, 2]]);
   assert.deepEqual(takesOf(["a".repeat(900), "b".repeat(900), "c".repeat(100)]), [[0], [1, 2]]);
   assert.equal(lastSteer("[steady brisk pace hushed] He waits. [loud and shocked] WATER! [gasp] [chuckle]"), "loud and shocked"); // sounds aren't a delivery
@@ -1046,6 +1056,15 @@ test("drawing kit: k01 stays clamped with a bare easing, the drawing's camera ea
   assert.equal(camAt(0, keys), "translate(540 960) scale(1) translate(-540 -960)");
   assert.equal(camAt(40, keys), "translate(540 960) scale(2) translate(-550 -1150)");
   assert.equal(camAt(40, [[0, 0, 0, 2]]), "translate(540 960) scale(2) translate(-270 -480)"); // corner focus kept inside
+});
+
+test("drawing kit: a parallax layer drifts and zooms by its depth", async () => {
+  const { viewAt } = await import("../remotion/components/kit.tsx");
+  const keys: [number, number, number, number][] = [[0, 640, 960, 1.5]]; // trucked 100 px right, zoomed 1.5
+  assert.deepEqual(viewAt(0, keys, 1080, 1920, 1), { cx: 640, cy: 960, z: 1.5 });
+  assert.deepEqual(viewAt(0, keys, 1080, 1920, 0.5), { cx: 590, cy: 960, z: 1.25 }); // behind: half the move
+  assert.deepEqual(viewAt(0, keys, 1080, 1920, 2), { cx: 740, cy: 960, z: 2 }); // in front: twice, may pass the edge
+  assert.deepEqual(viewAt(0, keys, 1080, 1920, 0), { cx: 540, cy: 960, z: 1 }); // infinitely far: still
 });
 
 test("blackEdges flags a Short still whose set stops short of the top and bottom", async () => {

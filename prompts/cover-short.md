@@ -1,5 +1,5 @@
 
-## This is a true money story Short: its materials glow in their real colour
+## This is a money story Short: its materials glow in their real colour
 
 SHOW THE SWAP FROM THE HOOK. The cover is the con in one picture: the cheap thing posing as the valuable one (the COPPER bar getting its gold paint, the WATER inside an OIL tank, the STEEL container under a NICKEL sticker), readable at 200 px wide with the sound off, as the video's first frame is. On Facebook (2026-12-05) the hits showed the fake swap at a glance. The money it got (the cash) may sit beside it, smaller, but never replaces it: a cover of only cash says nothing about the con (the nickel Short's first cover was a pile of cash, and the user asked why).
 

@@ -325,7 +325,11 @@ export const render: Job = async ({ state, activity, signal }) => {
       const fc = existsSync(dir(state.id, "factcheck.json")) ? readJson<FactCheck>(dir(state.id, "factcheck.json")) : { claims: [] };
       const chapters = props.wide && props.chapters?.length ? chapterTimestamps(props.scenes, props.chapters) : [];
       const script = readJson<Script>(dir(state.id, "script.json"));
-      writeFileSync(dir(state.id, "description.txt"), videoDescription(script.title, chapters, fc, credit, state.layout !== "built"));
+      // A Short's description is its Facebook caption: the pick-a-side question goes under the title so it's live from the
+      // first view (the chocolate Short's pinned comment went up 5 h late), and no disclaimer.
+      const short = state.layout === "short";
+      const head = short && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title;
+      writeFileSync(dir(state.id, "description.txt"), videoDescription(head, chapters, fc, credit, !short && state.layout !== "built"));
       if (script.pinned_comment) writeFileSync(dir(state.id, "comment.txt"), pinnedComment(script.pinned_comment, !!props.wide));
     }
     const songs = props.chapterMusic?.length ? props.chapterMusic : props.music ? [props.music] : [];
