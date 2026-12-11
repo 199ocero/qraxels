@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -823,6 +823,15 @@ test("Inworld word timings become captions, whichever shape the docs' word list 
   assert.deepEqual(inworldWords(undefined, 0, 0), []); // no alignment returned: no captions, no crash
 });
 
+test("a number Inworld times in pieces is one caption again, and two real numbers stay two", async () => {
+  const { joinNumbers } = await import("./bots/voice.ts");
+  const said = (...w: string[]) => w.map((word, k) => ({ word, start: k, end: k + 1, scene: 0 }));
+  const joined = joinNumbers(said("first", "5", "00", "DOLLARS"), ["first", "500", "DOLLARS"]);
+  assert.deepEqual(joined.map((w) => [w.word, w.start, w.end]), [["first", 0, 1], ["500", 1, 3], ["DOLLARS", 3, 4]]);
+  assert.deepEqual(joinNumbers(said("$2", ",8", "00.", "Then"), ["$2,800.", "Then"]).map((w) => w.word), ["$2,800.", "Then"]);
+  assert.deepEqual(joinNumbers(said("In", "2019", "500", "people"), ["In", "2019", "500", "people"]).map((w) => w.word), ["In", "2019", "500", "people"]);
+});
+
 test("wav wraps raw 16-bit mono PCM in a 44-byte header", async () => {
   const { wav } = await import("./bots/voice.ts");
   const w = wav(Buffer.alloc(48000), 24000);
@@ -1078,4 +1087,66 @@ test("blackEdges flags a Short still whose set stops short of the top and bottom
   assert.deepEqual(blackEdges(make("full.jpeg", "null")), []);
   assert.deepEqual(blackEdges(make("boxed.jpeg", "drawbox=0:0:iw:150:black:fill,drawbox=0:ih-100:iw:100:black:fill")), ["top", "bottom"]);
   assert.deepEqual(blackEdges(make("top.jpeg", "drawbox=0:0:iw:150:black:fill")), ["top"]);
+});
+
+test("how to build Shorts: the formula, the world file's checks and its edits", async () => {
+  const { howtoIssues, titleLines } = await import("./bots/claude-bots.ts");
+  const { applyEdits, checkWorld } = await import("./bots/howto.ts");
+  const beat = (section: string, narration: string) => ({ section, narration });
+  const rounds = (n: number) => Array.from({ length: n }, () => [beat("problem", "But a thief finds it."), beat("fix", "So you lock it up.")]).flat();
+  const good = [beat("hook", "[steady brisk pace loud and punchy] You hide a MILLION dollars in a shoebox."), ...rounds(6), beat("close", "Congratulations. You just built a bank.")];
+  assert.deepEqual(howtoIssues(good), []);
+  assert.equal(titleLines("How to Build a Bank"), "HOW TO BUILD A BANK");
+  assert.equal(titleLines("How to Build a Credit Card Company"), "HOW TO BUILD A\nCREDIT CARD COMPANY");
+  assert.equal(howtoIssues([beat("hook", "Have you ever wondered?"), ...good.slice(1)]).length, 1);
+  assert.ok(howtoIssues([good[0], ...rounds(6).slice(1), good.at(-1)!]).some((x) => /first problem/.test(x)));
+  assert.ok(howtoIssues([good[0], ...rounds(4), good.at(-1)!]).some((x) => /5–7/.test(x)));
+  // the example the world's writer learns from must itself pass
+  assert.deepEqual(checkWorld(readFileSync(join(P.ROOT, "prompts", "howto", "bank.tsx"), "utf8")), []);
+  assert.ok(checkWorld("import x from 'y';\nexport default function world(w) { Math.random(); }").length === 2);
+  assert.ok(checkWorld('export default function world(w) { w.prop("spaceship", [0, 0, 0]); }')[0].includes("spaceship"));
+  const { buildFrames } = await import("./bots/remotion.ts");
+  assert.deepEqual(buildFrames([{ start: 0, end: 5 }, { start: 5, end: 10 }, { start: 10, end: 15 }]), [18, 291, 444]); // opening, what earns, the whole build
+  assert.deepEqual(applyEdits("a b b $& c", [{ old: "a", new: "$&x" }, { old: "b", new: "z" }]), { code: "$&x b b $& c", missed: ["b"] });
+});
+
+test("how to build worlds play the same at any frame, in any order", async () => {
+  const { makeWorld } = await import("../remotion/worldkit.ts");
+  const w = makeWorld({ scenes: [{ start: 0, end: 2 }, { start: 2, end: 6 }], words: [{ word: "safe.", start: 1, scene: 0 }, { word: "Out", start: 3, scene: 1 }] });
+  const { api } = w;
+  assert.equal(api.at(1, "SAFE"), 30);
+  assert.throws(() => api.at(2, "safe"), /scene 2 has no word "safe".*Out/);
+  const safe = api.box([1, 1, 1], [0, 0, 0], new api.THREE.MeshBasicMaterial());
+  api.drop(safe, api.at(1, "safe"), { dust: false, sound: "safe_slam" });
+  api.move(safe, 90, 100, [5, 0, 0]);
+  api.hide(safe, 150);
+  api.cam(0, safe, {});
+  w.ready();
+  const at = (f: number) => (w.pose(f), [safe.visible, Math.round(safe.position.x * 100) / 100, Math.round(safe.position.y * 100) / 100]);
+  assert.deepEqual(at(160)[0], false);
+  assert.deepEqual(at(5)[0], false); // not there before it drops
+  assert.deepEqual(at(30), [true, 0, 0]); // lands on its word
+  assert.deepEqual(at(120), [true, 5, 0]);
+  assert.deepEqual(at(30), [true, 0, 0]); // and back again
+  assert.deepEqual(w.soundsByScene()[0], [{ id: "safe_slam", f: 30, vol: 0.5 }]);
+});
+
+test("how to build worlds: a glowing thing lights the place, and only while it is there", async () => {
+  const { makeWorld } = await import("../remotion/worldkit.ts");
+  const w = makeWorld({ scenes: [{ start: 0, end: 4 }], words: [] });
+  const pile = w.api.box([1, 1, 1], [3, 0, 0], w.api.glowMat("gold"));
+  w.api.hide(pile, 60);
+  w.api.cam(0, [3, 0.5, 0]);
+  w.ready();
+  const cam = new w.api.THREE.PerspectiveCamera();
+  const lit = (f: number) => {
+    w.pose(f);
+    w.light(f, w.placeCam(cam, f).view);
+    const on: number[] = [];
+    w.root.traverse((o) => void (o instanceof w.api.THREE.PointLight && o.intensity > 0 && on.push(Math.round(o.position.x))));
+    return on;
+  };
+  assert.deepEqual(lit(0), [3]);
+  assert.deepEqual(lit(70), []);
+  assert.throws(() => w.api.glowMat("orange" as never), /no light colour "orange"/);
 });

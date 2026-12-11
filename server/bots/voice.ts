@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isStory, readJson, writeJson, type Layout } from "../project.ts";
+import { ROOT, dir, isShort, isStory, readJson, writeJson, type Layout } from "../project.ts";
 import type { Scenes, Word } from "../schemas.ts";
 
 // What the Explainer composition plays: one or more audio files placed on the timeline.
@@ -40,6 +40,9 @@ const STORY_TEMPO = 1.1;
 // B&W Shorts pack more context into ~40 s, so they're sped up more: 1.25x (user's pick, 2026-12-03,
 // ~4 words/s); SHORT_TEMPO in .env overrides it (1.0–1.5, Inworld's max; the "ricks" voice: 1.5 reads ~3.2 words/s, 1.3 ~2.8, 1.15 ~2.5 — the user's pick, 2026-12-05: 1.3 sounded flat)
 export const shortTempo = (v = process.env.SHORT_TEMPO) => Math.min(1.5, Math.max(1, Number(v) || 1.25));
+// "How to build" Shorts are all short common words, read at ~4 words/s at SHORT_TEMPO 1.15 (170 words in 42.6 s, 2026-12-10):
+// at the voice's own speed they match the other Shorts' ~3.5 and the build has time to land on its words.
+const HOWTO_TEMPO = 1;
 export const untagged = (t: string) => t.replace(/\[[^\]]*\]/g, " ");
 
 // One ElevenLabs request per scene; each clip is placed at its scene's start time. Story Shorts (explained) are one take
@@ -48,7 +51,7 @@ export async function elevenlabs(id: string, scenes: Scenes["scenes"], layout: s
   const mono = layout === "mono";
   // B&W Shorts (layout "short") use the Bonilla Short's male voice (ELEVENLABS_VOICE_ID_STORY) in one v4 take, sped up
   // (shortTempo). Per-scene v2 clips in the main voice were the stop-start, flat read the user rejected (2026-11-27).
-  const story = isStory(layout as Layout) || layout === "short";
+  const story = isStory(layout as Layout) || isShort(layout);
   // Explained Shorts are told as stories: a storyteller's range, between Motivation's performance and Long's steady read.
   const feel = mono ? { stability: 0.3, similarity_boost: 0.8, style: 0.7 } : isStory(layout as Layout) ? { stability: 0.35, similarity_boost: 0.75, style: 0.5 } : { stability: 0.45, similarity_boost: 0.75, style: 0.25 };
   const key = process.env.ELEVENLABS_API_KEY;
@@ -81,7 +84,7 @@ export async function elevenlabs(id: string, scenes: Scenes["scenes"], layout: s
     const src = `audio/scene-${String(first).padStart(2, "0")}.mp3`;
     writeFileSync(dir(id, src), Buffer.from(j.audio_base64, "base64"));
     // Pitch-kept speed-up (atempo); every timestamp shrinks by the same factor.
-    const tempo = layout === "short" ? shortTempo() : STORY_TEMPO;
+    const tempo = isShort(layout) ? shortTempo() : STORY_TEMPO;
     const slow = story ? 1 / tempo : 1;
     if (story) {
       renameSync(dir(id, src), dir(id, `${src}.raw.mp3`));
@@ -187,7 +190,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
   // B&W Shorts are read in parts of ~10 s (SHORT_PART) with the script's own steering tags, sped up like the ElevenLabs
   // take; scene-by-scene clips sounded stop-start (2026-11-27), and one whole take went dull after the first seconds
   // (2026-12-05: the same line alone was 5 dB crisper in 2-8 kHz). Other layouts keep one request per scene.
-  const short = layout === "short";
+  const short = isShort(layout);
   const key = process.env.INWORLD_API_KEY;
   const voiceId = (mono && process.env.INWORLD_VOICE_ID_MONO) || process.env.INWORLD_VOICE_ID || "Dennis";
   if (!key) throw new Error("VID_VOICE=inworld needs INWORLD_API_KEY in .env (the Base64 API credential from the Inworld Portal)");
@@ -215,7 +218,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
         text,
         voiceId,
         modelId: "inworld-tts-2",
-        audioConfig: { audioEncoding: "PCM", sampleRateHertz: PCM_RATE, speakingRate: short ? shortTempo() : s.speed },
+        audioConfig: { audioEncoding: "PCM", sampleRateHertz: PCM_RATE, speakingRate: layout === "howto" ? HOWTO_TEMPO : short ? shortTempo() : s.speed },
         deliveryMode: "CREATIVE",
         // Shorts carry their own steering tags, which end Reasoning anyway; the other layouts let it write the delivery.
         synthesisContext: short ? { previousRequests } : { reasoning: "REASONING_ON", reasoningContext: mono ? CONTEXT.hype : CONTEXT.calm, previousRequests },
@@ -228,8 +231,9 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
     const raw = Buffer.from(j.audioContent, "base64");
     const pause = Buffer.alloc(2 * Math.round(s.pause_after * PCM_RATE));
     // Each spoken word's scene: the take's words in order, counted off scene by scene (as in the ElevenLabs take).
-    const owner = take.flatMap((i) => untagged(scenes[i].narration).split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).map(() => i));
-    const got = inworldWords(j.timestampInfo?.wordAlignment, t, take[0]);
+    const spokenWords = take.flatMap((i) => untagged(scenes[i].narration).split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).map((word) => ({ word, i })));
+    const owner = spokenWords.map((w) => w.i);
+    const got = joinNumbers(inworldWords(j.timestampInfo?.wordAlignment, t, take[0]), spokenWords.map((w) => w.word));
     got.forEach((w, n) => (w.scene = owner[n] ?? take.at(-1)!));
     const samples = new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~1)));
     const tight = short ? tightenPauses(samples, got, t) : samples;
@@ -297,6 +301,24 @@ export function inworldWords(a: InworldAlignment | undefined, offset: number, sc
   return out;
 }
 
+// Inworld times a number in pieces ("500" came back as "5", "00", 2026-12-10): pieces that spell the script's number at
+// that place are one word again, so the caption reads right and the words after it keep their scene.
+export function joinNumbers(words: Word[], script: string[]): Word[] {
+  const digits = (x?: string) => x?.replace(/\D/g, "") ?? "";
+  const out: Word[] = [];
+  for (let k = 0; k < words.length; k++) {
+    const w = { ...words[k] };
+    const whole = digits(script[out.length]);
+    while (digits(w.word) && digits(words[k + 1]?.word) && whole.startsWith(digits(w.word) + digits(words[k + 1].word))) {
+      const next = words[++k];
+      w.word += next.word;
+      w.end = next.end;
+    }
+    out.push(w);
+  }
+  return out;
+}
+
 // A 16-bit mono WAV around raw PCM samples.
 export function wav(pcm: Buffer, rate: number): Buffer {
   const h = Buffer.alloc(44);
@@ -341,7 +363,7 @@ export const voice: Job = async ({ state, activity, signal }) => {
   const warn =
     state.layout === "long"
       ? secs < 480 ? " Heads up: under 8 minutes, so YouTube won't allow mid-roll ads." : ""
-      : state.layout === "short" ? (secs > 59 ? " Heads up: over 60s; cut a few words from the script." : "")
+      : isShort(state.layout) ? (secs > 59 ? " Heads up: over 60s; cut a few words from the script." : "")
       : secs < 60 ? " Heads up: under 60s, too short for TikTok Creator Rewards." : secs > 125 ? " Heads up: over 2 minutes." : "";
   return `Narration recorded: ${secs.toFixed(1)}s, ${r.words.length} words timed.${warn}`;
 };

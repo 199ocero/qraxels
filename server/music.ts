@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { ROOT, isStory, readJson, writeJson, type Layout } from "./project.ts";
+import { ROOT, isShort, isStory, readJson, writeJson, type Layout } from "./project.ts";
 import type { Track } from "../remotion/mono.ts";
 
 // Motivation music: every file in public/sound/music/ is a candidate. Drop your own tracks there (mp3, wav, ogg, flac);
@@ -9,7 +9,7 @@ import type { Track } from "../remotion/mono.ts";
 export const MUSIC_DIR = join(ROOT, "public", "sound", "music");
 const AUDIO = /\.(mp3|wav|ogg|flac)$/i;
 // Explainers use the calm tracks; story Shorts ("explained") their own playful/tense ones in story/.
-export const musicDirFor = (layout: Layout) => (layout === "mono" ? MUSIC_DIR : join(MUSIC_DIR, isStory(layout) || layout === "short" ? "story" : "calm"));
+export const musicDirFor = (layout: Layout) => (layout === "mono" ? MUSIC_DIR : join(MUSIC_DIR, isStory(layout) || isShort(layout) ? "story" : "calm"));
 export const musicFiles = (d: string) => (existsSync(d) ? readdirSync(d).filter((f) => AUDIO.test(f)).sort() : []);
 
 type Info = { size: number; mtime: number; bpm: number; downbeat: number; drop: number | null; duration: number; level: number; mid: number; start: number };

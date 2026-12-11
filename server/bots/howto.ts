@@ -1,0 +1,152 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderFrames, selectComposition } from "@remotion/renderer";
+import { z } from "zod";
+import { PROPS } from "../../remotion/props3d.ts";
+import { SURFACES } from "../../remotion/surfaces.ts";
+import type { ExplainerProps } from "../../remotion/Explainer.tsx";
+import { OPUS, runClaude } from "../claude.ts";
+import type { Job } from "../office.ts";
+import { ROOT, dir } from "../project.ts";
+import { playable, soundList } from "../sounds.ts";
+import { fill } from "./claude-bots.ts";
+import { toJs } from "./draw.ts";
+import { bundleFor, dropBundle, propsOf } from "./remotion.ts";
+import { readVoiced, type VoicedScenes } from "./voice.ts";
+
+// "How to build" Shorts (layout "howto"): the whole video is one three.js world that grows, written as one file
+// (draw/world.tsx, prompts/draw-howto.md) and played by remotion/World.tsx.
+const FPS = 30;
+const EVERY = 15; // the contact sheet: two frames a second
+const EXAMPLE = join(ROOT, "prompts", "howto", "bank.tsx");
+export const worldPath = (id: string) => dir(id, "draw", "world.tsx");
+export const worldOf = (id: string): string | undefined => (existsSync(worldPath(id)) ? toJs(readFileSync(worldPath(id), "utf8")) : undefined);
+
+// What's wrong with a world's code before anything is rendered.
+export function checkWorld(code: string): string[] {
+  const out: string[] = [];
+  if (!/export default function/.test(code)) out.push("the file must `export default function world(w) { … }`");
+  if (/\b(Math\.random|Date\.now|performance\.now)\b|\b(setTimeout|requestAnimationFrame|fetch)\(|\b(globalThis|window|document|process)\.\w/.test(code)) out.push("no Math.random, clocks, timers, network, window or document: every frame must come out the same every time");
+  if (/^\s*import\s(?!type)/m.test(code) || /\brequire\(/.test(code)) out.push("no imports: everything is on `w` (three.js itself is w.THREE)");
+  const none = [...code.matchAll(/w\.prop\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((x) => !PROPS[x]);
+  if (none.length) out.push(`there are no props called ${[...new Set(none)].join(", ")}; use names from the list, or build it`);
+  const ids = new Set(Object.keys(playable()));
+  const unknown = [...code.matchAll(/(?:w\.(?:sound|bed)\(\s*|sound:\s*)"([a-z_0-9]+)"/g)].map((m) => m[1]).filter((x) => ids.size && !ids.has(x));
+  if (unknown.length) out.push(`there are no sounds called ${[...new Set(unknown)].join(", ")}; use ids from the list`);
+  try {
+    toJs(code);
+  } catch (e) {
+    out.push(`it doesn't compile: ${(e as Error).message.slice(0, 400)}`);
+  }
+  return out;
+}
+
+// Each old text is replaced once; anything that isn't there exactly once is reported, not guessed at.
+export function applyEdits(code: string, edits: { old: string; new: string }[]): { code: string; missed: string[] } {
+  const missed: string[] = [];
+  for (const e of edits) {
+    if (code.split(e.old).length !== 2) missed.push(e.old.slice(0, 80));
+    else code = code.replace(e.old, () => e.new);
+  }
+  return { code, missed };
+}
+
+// Renders two small frames a second and tiles them into sheets (24 a sheet, read left to right), with what went wrong.
+export async function lookAt(id: string, props: ExplainerProps, serveUrl: string, activity: (l: string) => void, signal: AbortSignal, every = EVERY, scale = 0.25) {
+  const out = dir(id, "stills");
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(join(out, "f"), { recursive: true });
+  const crashed: string[] = [];
+  const problems: string[] = [];
+  const chromiumOptions = { gl: "angle" } as const;
+  const inputProps = { ...props, probe: true };
+  const onBrowserLog = ({ text }: { text: string }) => {
+    const bad = text.match(/WORLD_FAIL (.*)/)?.[1];
+    if (bad && !crashed.includes(bad)) crashed.push(bad);
+    const c = text.match(/WORLD_CHECK (.*)/)?.[1];
+    if (c && !problems.includes(c)) problems.push(c);
+  };
+  const composition = await selectComposition({ serveUrl, id: "Explainer", inputProps, chromiumOptions });
+  const total = Math.ceil(composition.durationInFrames / every);
+  try {
+    await renderFrames({
+      serveUrl, composition, inputProps, chromiumOptions, onBrowserLog, scale, everyNthFrame: every, muted: true,
+      concurrency: 1, // one world in memory
+      outputDir: join(out, "f"), imageFormat: "jpeg", jpegQuality: 80,
+      onStart: () => {}, onFrameUpdate: (n) => n % 10 === 0 && activity(`looking at the build ${n}/${total}`),
+    });
+  } catch (e) {
+    if (signal.aborted) throw e;
+    if (!crashed.length) crashed.push((e as Error).message.slice(0, 400));
+  }
+  if (crashed.length) return { sheets: [], problems: [], crashed };
+  const frames = readdirSync(join(out, "f")).sort();
+  // the system ffmpeg (as blackEdges uses): Remotion's own has no tile filter
+  const list = join(out, "f", "list.txt");
+  writeFileSync(list, frames.map((f) => `file '${f}'`).join("\n"));
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", "tile=8x3:padding=4:color=white", join(out, "sheet-%02d.jpeg")], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
+  rmSync(join(out, "f"), { recursive: true, force: true });
+  return { sheets: readdirSync(out).filter((f) => f.startsWith("sheet-")).sort().map((f) => `stills/${f}`), problems, crashed };
+}
+
+// The script as the world's writer needs it: each step, its picture and the frame every word is said on.
+export const stepsOf = (v: VoicedScenes) =>
+  v.scenes.map((s, i) => [
+    `## Scene ${i + 1} (frames ${Math.round((s.start ?? 0) * FPS)}–${Math.round((s.end ?? 0) * FPS)})`,
+    `Picture: ${s.shot ?? ""}`,
+    `Words: ${v.words.filter((w) => w.scene === i).map((w) => `${w.word}@${Math.round(w.start * FPS)}`).join(" ")}`,
+  ].join("\n")).join("\n\n");
+
+// What the kit has ready, for both prompts.
+const kit = () => ({ props: Object.entries(PROPS).map(([k, v]) => `- "${k}": ${v}`).join("\n"), surfaces: SURFACES.join(", ") });
+
+const World = z.object({ code: z.string().min(400) }).superRefine((x, ctx) => checkWorld(x.code).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message })));
+const Fix = z.object({ issues: z.array(z.string()), edits: z.array(z.object({ old: z.string().min(1), new: z.string() })) });
+const SLOW = 20 * 60_000; // a whole world is one long answer: no output for minutes is normal
+
+export const buildHowto: Job = async ({ state, note, activity, signal }) => {
+  const v = readVoiced(state.id);
+  const steps = stepsOf(v);
+  const asked = [note, existsSync(dir(state.id, "draw", "note.txt")) ? readFileSync(dir(state.id, "draw", "note.txt"), "utf8") : ""].filter(Boolean).join("\n");
+  mkdirSync(dir(state.id, "draw"), { recursive: true });
+  const fresh = !existsSync(worldPath(state.id));
+  if (fresh) {
+    activity("building the world");
+    const w = await runClaude({ model: OPUS, prompt: fill("draw-howto", { steps, ...kit(), sounds: soundList(), example: readFileSync(EXAMPLE, "utf8") }, asked || undefined), schema: World, timeoutMs: SLOW, signal });
+    writeFileSync(worldPath(state.id), w.code);
+  }
+  const serveUrl = await bundleFor(dir(state.id), activity);
+  const fixed: string[] = [];
+  let seen = { sheets: [] as string[], problems: [] as string[], crashed: [] as string[] };
+  try {
+    // Crashes are fixed until it plays; a world that plays is looked over twice, then it's the user's to judge.
+    let reviews = 0;
+    for (let round = 0; round < 5; round++) {
+      seen = await lookAt(state.id, propsOf(v, state.id, [], state.layout), serveUrl, activity, signal);
+      if (!seen.crashed.length && reviews === 2) break;
+      if (!seen.crashed.length) reviews++;
+      const code = readFileSync(worldPath(state.id), "utf8");
+      activity(seen.crashed.length ? "fixing what broke" : "looking over every step");
+      const wrong = seen.crashed.length
+        ? `It crashed, so there are no pictures yet: ${seen.crashed.join("; ").slice(0, 900)}`
+        : `${seen.problems.length ? `Measured problems:\n${seen.problems.map((p) => `- ${p}`).join("\n")}\n\n` : ""}Look at every sheet with Read: ${seen.sheets.join(", ")}.`;
+      const ask = asked && reviews < 2 ? `\n\nThe user asked for this, do it first:\n${asked}` : "";
+      const fix = await runClaude({ model: OPUS, prompt: fill("review-howto", { steps, ...kit(), wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
+      if (!fix.edits.length) break;
+      const next = applyEdits(code, fix.edits);
+      const bad = checkWorld(next.code);
+      if (bad.length) {
+        fixed.push(`skipped a fix that wouldn't run (${bad[0].slice(0, 80)})`);
+        break;
+      }
+      writeFileSync(worldPath(state.id), next.code);
+      fixed.push(...fix.issues);
+    }
+  } finally {
+    dropBundle(serveUrl);
+  }
+  if (seen.crashed.length) throw new Error(`the 3D world still crashes: ${seen.crashed[0].slice(0, 300)}. Hit Retry to have it fixed again`);
+  rmSync(dir(state.id, "draw", "note.txt"), { force: true });
+  return `${fresh ? "Built" : "Reworked"} the 3D world in ${v.scenes.length} steps.${fixed.length ? ` Fixed ${fixed.length} thing(s): ${fixed.slice(0, 3).join("; ").slice(0, 400)}.` : " Looked at every half second, all good."}${seen.problems.length ? ` Still open: ${seen.problems.slice(0, 2).join("; ")}.` : ""}`;
+};

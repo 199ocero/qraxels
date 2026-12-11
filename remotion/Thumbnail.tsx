@@ -53,8 +53,13 @@ function Framed({ video: v, title }: Omit<ThumbnailProps, "cover">) {
   const size = title.length > 40 ? 112 : title.length > 22 ? 136 : 160;
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      <Explainer {...video} captions={false} />
-      <AbsoluteFill style={{ background: "linear-gradient(#000e 0%, #000c 32%, #0000 55%)" }} />
+      {/* A 3D world keeps its subject high, over the captions: here it moves down, out from under the title. */}
+      {video.world ? (
+        <AbsoluteFill style={{ transform: "translateY(330px) scale(1.12)" }}><Explainer {...video} captions={false} /></AbsoluteFill>
+      ) : (
+        <Explainer {...video} captions={false} />
+      )}
+      <AbsoluteFill style={{ background: video.world ? "linear-gradient(#000 12%, #000a 28%, #0000 38%)" : "linear-gradient(#000e 0%, #000c 32%, #0000 55%)" }} />
       <div style={{ position: "absolute", top: 300, left: 80, right: 80, font: `400 ${size}px/1.02 ${font.impact}`, color: "#fff", textTransform: "uppercase", textAlign: "center", textShadow: "0 0 30px #fff6, 0 6px 0 #000" }}>
         {title}
       </div>

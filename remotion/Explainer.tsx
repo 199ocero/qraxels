@@ -18,6 +18,7 @@ import * as Relics from "./components/Relics.tsx";
 import { MonoCaptions, MonoFrame, MonoMotion, MonoSound } from "./MonoLayer.tsx";
 import { LightLeaks } from "./MonoFx.tsx";
 import { Dips } from "./Dips.tsx";
+import { World, buildWorld } from "./World.tsx";
 import { Drawn, Try, soundsOf, type DrawnSound } from "./drawn.tsx";
 import * as Lib3D from "./components/3d/index.ts";
 import { Backdrop, Defs } from "./Brand.tsx";
@@ -42,6 +43,8 @@ export type ExplainerProps = {
   // Shorts made as Shorts (layout "short"): bigger eased camera moves, a punch-in on each hit word, quick push-in cuts
   // (the first frame is already full), and a cut on the last word so it loops.
   short?: boolean;
+  // "How to build" Shorts: the whole video's one 3D world, compiled to JS (remotion/World.tsx), in place of every picture.
+  world?: string;
   // Per scene: its own drawing compiled to JS (server/bots/draw.ts), or null to play the library component.
   drawn?: (string | null)[];
   // Story Shorts: the cast's looks by name (script.json cast → lookOf), handed to every drawing as `cast`.
@@ -380,9 +383,18 @@ function EndCard({ text, total }: { text: string; total: number }) {
   ) : null;
 }
 
+// A broken world plays silent here; World itself logs why (WORLD_FAIL).
+function worldSounds(js: string, scenes: Scene[], words: Word[]) {
+  try {
+    return buildWorld(js, { scenes, words }).soundsByScene();
+  } catch {
+    return scenes.map(() => []);
+  }
+}
+
 // Contrast pivots at mid-grey: the lit #bbb–#ececec figure lifts toward white, #1a1a1a–#3a3a3a backgrounds sink a little.
 export const SHORT_GRADE = "contrast(1.2) brightness(1.12)";
-export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds }: ExplainerProps) {
+export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds, world }: ExplainerProps) {
   const music = maybe ?? undefined; // null = no music (see propsOf)
   // B&W Shorts: a drawing paints its words on the things they name; Frame's boxed label stamp floated over the picture
   // like stray UI (user, 2026-12-04), so it's dropped there (its pop sound with it).
@@ -401,9 +413,9 @@ export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0,
   const durOf = (s: Scene, i: number) => Math.max(1, Math.round(((s.end ?? (s.start ?? 0) + 3) + (i === scenes.length - 1 ? outroOf(loop) : 0)) * FPS) - from(s));
   const wordsOf = (s: Scene, i: number) => words.filter((x) => x.scene === i).map((x) => ({ word: x.word, start: x.start - (s.start ?? 0) }));
   // Each drawing's own sounds (its place's ambience, its foley), worked out once.
-  const drawnSounds = useMemo(() => (blenderSounds ? scenes.map((_, i) => blenderSounds[i] ?? []) : scenes.map((s, i) => (drawn[i] ? soundsOf(drawn[i]!, { dur: durOf(s, i), w: wordsOf(s, i) }) : null))), [scenes, words, drawn, blenderSounds]);
+  const drawnSounds = useMemo(() => (world ? worldSounds(world, scenes, words) : blenderSounds ? scenes.map((_, i) => blenderSounds[i] ?? []) : scenes.map((s, i) => (drawn[i] ? soundsOf(drawn[i]!, { dur: durOf(s, i), w: wordsOf(s, i) }) : null))), [scenes, words, drawn, blenderSounds, world]);
   // Blender Shorts have no library pictures (their scenes carry no component).
-  const visuals = blenderVideo ? [] : scenes.map((s, i) => {
+  const visuals = blenderVideo || world ? [] : scenes.map((s, i) => {
     const dur = durOf(s, i);
     const V = VISUALS[s.component];
     const vp = { p: s.props, t, dur, w: wordsOf(s, i), hit: hitFrame(i), cast };
@@ -428,7 +440,9 @@ export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0,
       </Sequence>
     );
   });
-  const picture = blenderVideo ? (
+  const picture = world ? (
+    <World js={world} scenes={scenes} words={words} captions={captions} probe={probe} />
+  ) : blenderVideo ? (
     <>
       <Video src={staticFile(blenderVideo)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       {/* a fade through black where the place changes (scenes.json's location; the Blender render cuts there) */}

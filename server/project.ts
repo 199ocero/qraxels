@@ -21,10 +21,14 @@ export const gateAfter = (step: Step, layout: Layout): Gate | undefined => (layo
 // Ricks Clips method (prompts/script-blender.md); it shares the story Shorts' one-take voice and story music.
 // "short" is a vertical true money story under 60 s (prompts/script-short.md), flat 2D black and white: a crazy-looking
 // move, the doubters, the payoff, eased camera moves, and a cut on the last word so it loops.
-export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender"] as const;
+// "howto" is a vertical "how to build" money Short (2026-12-10): one dark three.js world per video that gets
+// built piece by piece, every object in its real colours (prompts/script-howto.md, prompts/draw-howto.md, remotion/World.tsx).
+export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender", "howto"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 // Story Shorts: told as one story in one ElevenLabs take, with the story music and a named cast.
 export const isStory = (layout: Layout) => layout === "explained" || layout === "blender";
+// Facebook/YouTube Shorts read by the "ricks" voice at SHORT_TEMPO over the channel theme, cut on the last word.
+export const isShort = (layout: string) => layout === "short" || layout === "howto";
 
 export type State = {
   id: string;

@@ -17,10 +17,13 @@ export const Canvas = createContext({ W, H });
 // Platform UI covers the top and bottom of vertical video; keep text out of these bands.
 export const SAFE = { top: 220, bottom: 380, side: 70 };
 
+const impact = loadImpact("normal", { weights: ["400"], subsets: ["latin"] });
+// For canvases that paint words themselves: before this resolves they get the browser's serif.
+export const impactReady = impact.waitUntilDone;
 export const font = {
   display: loadDisplay("normal", { weights: ["500", "700"], subsets: ["latin"] }).fontFamily,
   mono: loadMono("normal", { weights: ["400", "700"], subsets: ["latin"] }).fontFamily,
-  impact: loadImpact("normal", { weights: ["400"], subsets: ["latin"] }).fontFamily,
+  impact: impact.fontFamily,
   // Real ancient scripts for the history pictures (Rosetta, Hieroglyphs, Tablet).
   hiero: loadHiero("normal", { weights: ["400"], subsets: ["egyptian-hieroglyphs"] }).fontFamily,
   cuneiform: loadCuneiform("normal", { weights: ["400"], subsets: ["cuneiform"] }).fontFamily,

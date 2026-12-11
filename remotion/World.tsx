@@ -1,0 +1,193 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AbsoluteFill, Easing, cancelRender, continueRender, delayRender, getRemotionEnvironment, interpolate, useCurrentFrame } from "remotion";
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import type { Scene, Word } from "../server/schemas.ts";
+import { compile } from "./drawn.tsx";
+import { Headline } from "./MonoLayer.tsx";
+import { FPS, H, W, font, impactReady } from "./theme.ts";
+import { FOV, makeWorld, type World as Built } from "./worldkit.ts";
+
+// "How to build" Shorts (layout "howto"): one dark three.js world for the whole video, built piece by piece
+// by the project's draw/world.tsx with remotion/worldkit.ts. Its objects: remotion/props3d.ts, its materials: remotion/surfaces.ts.
+
+// the Studio plays a light version so it keeps up; renders get full size and shading
+const FAST = getRemotionEnvironment().isStudio;
+const [RW, RH] = FAST ? [W / 2, H / 2] : [W, H];
+
+// The finish: every real colour kept, a little more contrast and the corners darker, so the lit subject stands out of the dark.
+const GRADE = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.08);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.4);
+      float v = distance(vUv, vec2(0.5, 0.55));
+      gl_FragColor = vec4(clamp(c * (1.0 - 0.5 * smoothstep(0.35, 0.85, v)), 0.0, 1.0), 1.0);
+    }`,
+};
+
+type Args = { scenes: Scene[]; words: Word[] };
+// The world's script, run once: its scene, its sounds, its cameras.
+const built = new Map<string, Built>();
+export function buildWorld(js: string, { scenes, words }: Args): Built {
+  const key = js + words.length + (scenes.at(-1)?.end ?? 0);
+  let w = built.get(key);
+  if (!w) {
+    w = makeWorld({ scenes, words });
+    (compile(js) as unknown as (w: Built["api"]) => void)(w.api);
+    w.ready();
+    built.clear(); // one world at a time in memory
+    built.set(key, w);
+  }
+  return w;
+}
+
+// A studio backdrop: grey where the ground meets it, darker up high, so the top of the picture is never an empty black band.
+function backdrop() {
+  const c = Object.assign(document.createElement("canvas"), { width: 8, height: 512 });
+  const g = c.getContext("2d")!;
+  const r = g.createLinearGradient(0, 0, 0, 512);
+  r.addColorStop(0, "#1b1b1b");
+  r.addColorStop(0.45, "#4a4a4a");
+  r.addColorStop(1, "#232323");
+  g.fillStyle = r;
+  g.fillRect(0, 0, 8, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+type Stage = { world: Built; composer: EffectComposer; cam: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; rim: THREE.DirectionalLight; fog: THREE.Fog };
+let staged: Stage | undefined;
+function stageFor(world: Built): Stage {
+  if (staged?.world === world) return staged;
+  if (staged) (staged.composer.renderer.dispose(), staged.composer.renderer.forceContextLoss());
+  const gl = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  gl.setPixelRatio(1);
+  gl.setSize(RW, RH, false);
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+  gl.toneMappingExposure = 0.95;
+  gl.shadowMap.enabled = true;
+  gl.shadowMap.type = THREE.PCFShadowMap;
+  const { root } = world;
+  root.background = backdrop();
+  root.environment = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.04).texture;
+  root.environmentIntensity = 0.24;
+  root.traverse((o) => { // metal shows what is around it: without more to reflect it goes black in a dark place
+    for (const m of o instanceof THREE.Mesh ? [o.material].flat() : []) if (m instanceof THREE.MeshStandardMaterial && m.metalness > 0.3) (m.envMap = root.environment, m.envMapIntensity = 0.7);
+  });
+  const fog = (root.fog = new THREE.Fog("#1f1f1f", 20, 60));
+  const sun = new THREE.DirectionalLight("#fff1dc", 2.1); // one clear key light from the upper left: it gives every piece its shadow
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  sun.shadow.radius = 4;
+  const rim = new THREE.DirectionalLight("#b9d2ff", 0.9);
+  root.add(sun, sun.target, rim, rim.target, new THREE.HemisphereLight("#c9d8f0", "#3a322c", 0.28));
+  const cam = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 400);
+  const composer = new EffectComposer(gl, new THREE.WebGLRenderTarget(RW, RH, { type: THREE.HalfFloatType, samples: FAST ? 0 : 4 }));
+  composer.setSize(RW, RH);
+  composer.addPass(new RenderPass(root, cam));
+  if (!FAST) {
+    const ao = new GTAOPass(root, cam, RW, RH);
+    ao.updateGtaoMaterial({ radius: 0.7, distanceFallOff: 1, thickness: 1.2 });
+    // the pass draws every object's normals: dust, eye glow and see-through pieces would shade as solid cards
+    const pass = ao as unknown as { _visibilityCache: THREE.Object3D[]; _overrideVisibility: () => void };
+    pass._overrideVisibility = () =>
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (o.visible && ((o as THREE.Sprite).isSprite || o.userData.hull || (m?.transparent && m.opacity < 0.99) || (m?.transparent && o.userData.noRay))) {
+          o.visible = false;
+          pass._visibilityCache.push(o);
+        }
+      });
+    composer.addPass(ao);
+  }
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(RW, RH), 0.4, 0.6, 1.7));
+  composer.addPass(new OutputPass());
+  composer.addPass(new ShaderPass(GRADE));
+  world.repaint();
+  return (staged = { world, composer, cam, sun, rim, fog });
+}
+
+export function World({ js, scenes, words, captions = true, probe = false }: Args & { js: string; captions?: boolean; probe?: boolean }) {
+  const frame = useCurrentFrame();
+  const ref = useRef<HTMLCanvasElement>(null);
+  const world = useMemo(() => {
+    try {
+      return buildWorld(js, { scenes, words });
+    } catch (e) {
+      console.error(`WORLD_FAIL ${(e as Error).message}`); // the build step reads this and has it fixed (server/bots/howto.ts)
+      return null;
+    }
+  }, [js, scenes, words]);
+  const [fonts, setFonts] = useState(false);
+  const [handle] = useState(() => delayRender("loading the painted words' font"));
+  useLayoutEffect(() => {
+    impactReady().catch(() => {}).finally(() => (setFonts(true), continueRender(handle)));
+  }, [handle]);
+  useLayoutEffect(() => {
+    if (!world || !fonts) return;
+    try {
+      const s = stageFor(world);
+      if (probe && frame === 0) world.check(s.cam).forEach((x) => console.error(`WORLD_CHECK ${x}`));
+      world.pose(frame);
+      const { view } = world.placeCam(s.cam, frame);
+      world.light(frame, view);
+      // light and shadows follow what the camera looks at, sized to it; the dark closes in behind it
+      const reach = Math.min(26, Math.max(5, view.dist * 0.75));
+      const step = (reach * 2) / 4096; // whole shadow-map steps, so shadows don't crawl as it moves
+      const c = view.c.clone().set(Math.round(view.c.x / step) * step, Math.round(view.c.y / step) * step, Math.round(view.c.z / step) * step);
+      s.sun.target.position.copy(c);
+      s.sun.position.copy(c).add(new THREE.Vector3(-0.5, 0.85, 0.75).multiplyScalar(40));
+      Object.assign(s.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 90 });
+      s.sun.shadow.camera.updateProjectionMatrix();
+      s.rim.target.position.copy(c);
+      s.rim.position.copy(c).add(new THREE.Vector3(12, 14, -18));
+      s.fog.near = view.dist * 1.15;
+      s.fog.far = view.dist * 2.6 + 12;
+      s.composer.render();
+      ref.current!.getContext("2d")!.drawImage(s.composer.renderer.domElement, 0, 0);
+    } catch (e) {
+      console.error(`WORLD_FAIL ${(e as Error).message}`);
+      cancelRender(e);
+    }
+  }, [world, frame, probe, fonts]);
+  return (
+    <AbsoluteFill style={{ background: "#000" }}>
+      <canvas ref={ref} width={RW} height={RH} style={{ width: "100%", height: "100%" }} />
+      {captions && <Captions words={words} headline={scenes[0]?.headline} />}
+    </AbsoluteFill>
+  );
+}
+
+// One word at a time below the middle, white with a black edge; the money words are green (the reference videos' captions).
+const MONEY = /^\$|^(cash|money|dollars?|millions?|billions?|rich|profits?|rent|gold|fees?|interest)$/i;
+const HEAD = 2.2; // seconds the title holds at the top, so a muted viewer knows what is being built
+function Captions({ words, headline }: { words: Word[]; headline?: string }) {
+  const now = useCurrentFrame() / FPS;
+  const i = words.findLastIndex((w) => now >= w.start - 0.03);
+  const w = words[i];
+  const said = w && now < Math.min(words[i + 1]?.start ?? Infinity, w.end + 0.5) ? w.word.replace(/["“”.,!?;:]/g, "") : "";
+  const k = w ? interpolate(now - w.start, [-0.03, 0.08], [0.75, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.back(2)) }) : 1;
+  return (
+    <>
+      {headline && now < HEAD && <Headline text={headline} hgt={H} />}
+      {said && (
+        <div style={{ position: "absolute", left: 60, right: 60, top: H * 0.635, textAlign: "center", font: `400 ${Math.min(150, Math.floor(1650 / Math.max(1, said.length)))}px/1 ${font.impact}`, color: MONEY.test(said) ? "#3dff7c" : "#fff", transform: `scale(${k})`, WebkitTextStroke: "14px #000", paintOrder: "stroke fill", textShadow: "0 8px 0 rgba(0,0,0,.85)" }}>
+          {said.toUpperCase()}
+        </div>
+      )}
+    </>
+  );
+}

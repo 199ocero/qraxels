@@ -268,10 +268,10 @@ function Subline({ text, now }: { text: string; now: number }) {
 
 // The first scene's headline, full size on frame one (no entrance: a swipe decision doesn't wait for it), inverted
 // like a hit word so it reads as the title of what's happening.
-function Headline({ text, hgt }: { text: string; hgt: number }) {
+export function Headline({ text, hgt }: { text: string; hgt: number }) {
   return (
     <div style={{ position: "absolute", left: SAFE.side - 30, right: SAFE.side - 30, top: SAFE.top + 10, minHeight: 250, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", maxHeight: hgt * 0.25 }}>
-      <span style={{ font: `400 ${Math.min(124, Math.floor(2000 / text.length))}px/1.05 ${font.impact}`, color: "#000", background: "#fff", padding: "4px 20px", boxShadow: "0 0 40px rgba(255,255,255,0.6)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
+      <span style={{ font: `400 ${Math.min(124, Math.floor(2000 / Math.max(...text.split("\n").map((l) => l.length))))}px/1.05 ${font.impact}`, whiteSpace: "pre-line", color: "#000", background: "#fff", padding: "4px 20px", boxShadow: "0 0 40px rgba(255,255,255,0.6)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
         {censor(text).toUpperCase()}
       </span>
     </div>
