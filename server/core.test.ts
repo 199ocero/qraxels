@@ -1150,3 +1150,41 @@ test("how to build worlds: a glowing thing lights the place, and only while it i
   assert.deepEqual(lit(70), []);
   assert.throws(() => w.api.glowMat("orange" as never), /no light colour "orange"/);
 });
+
+test("Pinoy dramas: the script's rules, the example world, the captions", async () => {
+  const { dramaIssues } = await import("./bots/claude-bots.ts");
+  const { checkWorld } = await import("./bots/howto.ts");
+  const { phrasesOf } = await import("../remotion/phrases.ts");
+  const refrain = "I'm already full, son";
+  const beat = (narration: string, silence?: number) => ({ narration, silence });
+  const good = [beat("For fifteen years, I laughed at my mother."), beat("I'm already full, son."), beat("I'm already full, son."), beat("I'm already full, son.", 4)];
+  assert.deepEqual(dramaIssues({ beats: good, refrain }), []);
+  assert.ok(dramaIssues({ beats: good }).some((x) => /give the refrain/.test(x)));
+  assert.ok(dramaIssues({ beats: good.slice(0, 3), refrain }).some((x) => /said 2 times/.test(x)));
+  assert.ok(dramaIssues({ beats: good.map((b) => beat(b.narration)), refrain }).some((x) => /silence/.test(x)));
+  assert.ok(dramaIssues({ beats: [beat("For fifteen years, I laughed at Nanay."), ...good.slice(1)], refrain }).some((x) => /found: nanay/.test(x)));
+  // the example the world's writer learns from must itself pass; a made-up thing must not
+  assert.deepEqual(checkWorld(readFileSync(join(P.ROOT, "prompts", "drama", "busog.tsx"), "utf8"), "drama"), []);
+  assert.ok(checkWorld('export default function world(w) { w.prop("spaceship", [0, 0, 0]); }', "drama").some((x) => x.includes("spaceship")));
+  const said = (line: string, scene: number) => line.split(" ").map((word, i) => ({ word, scene, start: scene * 10 + i, end: scene * 10 + i + 0.9 }));
+  const got = phrasesOf([...said("She always put the chicken leg on my plate.", 0), ...said("She just smiled. “I'm already full, son.” Yes", 1)], refrain);
+  assert.deepEqual(got.map((p) => p.text), ["She always put the", "chicken leg on my plate.", "She just smiled.", "I'm already full, son.", "Yes"]); // no word left alone
+  assert.deepEqual(got.map((p) => p.refrain), [false, false, false, true, false]);
+});
+
+test("Pinoy drama worlds play the same at any frame, and the roof is gone only under a camera above it", async () => {
+  const { makeDrama } = await import("../remotion/drama.ts");
+  const w = makeDrama({ scenes: [{ start: 0, end: 4 }], words: [{ word: "Kain", start: 1, scene: 0 }] });
+  const { api } = w;
+  const home = api.place("kusina");
+  const leg = api.prop("manok", [0, 0.6, 0], { parent: home });
+  api.move(leg, 30, 60, [0.3, 0.6, 0]);
+  api.cam(0, api.spot(home, 0, 0.9, 0), { cut: true, size: 1.5, yaw: 0, pitch: 10 });
+  api.cam(90, leg, { cut: true, yaw: 0, pitch: 60, fill: 0.2 });
+  w.ready();
+  const hidden = (f: number) => { w.pose(f); let n = 0; home.traverse((o) => void (o.visible || n++)); return n; };
+  const x = (f: number) => (w.pose(f), Math.round(leg.position.x * 100) / 100);
+  assert.deepEqual([x(0), x(100), x(0)], [0, 0.3, 0]);
+  assert.deepEqual([hidden(10), hidden(100), hidden(10)], [0, 1, 0]);
+  assert.throws(() => api.place("buwan" as never));
+});

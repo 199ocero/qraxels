@@ -13,6 +13,9 @@ export const STORY_SECTIONS = ["hook", "stakes", "doubt", "clues", "payoff"] as 
 export const SHORT_SECTIONS = ["hook", "stakes", "doubt", "clues", "payoff"] as const;
 // "How to build" money Shorts (prompts/script-howto.md): the simple start, then problem and fix in turn, then the close.
 export const HOWTO_SECTIONS = ["hook", "problem", "fix", "close"] as const;
+// Pinoy dramas (prompts/script-drama.md): the confession, the love and the hurt told as small moments, the loss, the truth
+// found too late, and the last picture.
+export const DRAMA_SECTIONS = ["hook", "bond", "hurt", "loss", "truth", "close"] as const;
 
 // Story Shorts' cast (prompts/script-explained.md): each named character's look, picked from fixed lists so every
 // scene draws them the same (the toy figure, remotion/components/Figure3D.tsx toyRig; user-approved 2026-11-27).
@@ -56,13 +59,15 @@ export const ScriptShape = z.object({
   pinned_comment: z.string().min(1).max(200).optional(),
   // "How to build" Shorts: the build as 4–8 plain steps for the post's description (required there by the script job).
   steps: z.array(z.string().min(1).max(140)).min(4).max(8).optional(),
+  // Pinoy dramas: the one line that comes back and means something else at the end (captioned in yellow).
+  refrain: z.string().min(3).max(40).optional(),
   hook: z.string().min(1),
   analogy: z.string().min(1),
   analogy_breaks_down: z.string().min(1),
   // section: where the beat sits in the speech's wave (prompts/script-mono.md). Optional here so older and
   // hand-edited scripts still load; the script job requires it.
   // chapter: long videos only, the title of the chapter this beat belongs to (consecutive beats share it).
-  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).or(z.enum(HOWTO_SECTIONS)).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1) })).min(4).max(80),
+  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).or(z.enum(HOWTO_SECTIONS)).or(z.enum(DRAMA_SECTIONS)).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1), silence: z.number().min(0).max(6).optional() })).min(4).max(80), // silence: dramas only, seconds without a word after the beat
   flagged_claims: z.array(z.string()),
   // Story Shorts only: every named character's look (required there, see StoryScript).
   cast: z.array(CastMember).max(4).optional(),
@@ -86,6 +91,9 @@ export const ExplainedScript = scriptOf(210, 270, "95–120");
 // and bled after the reveal, so the tail after the reveal is cut (AFTER_TURN_MAX), which shortens the whole Short.
 export const ShortScript = scriptOf(155, 180, "49–57");
 export const HowtoScript = scriptOf(155, 180, "49–57"); // the same voice, pace and Facebook length as ShortScript
+// Pinoy dramas, told in English (2026-12-11): a slow, sad read at ~2.4 words/s (a guess until a voice is picked and measured),
+// so 200–250 words and the silences are ~95–115 s (the reference video's story is 2:33 of 319 words).
+export const DramaScript = scriptOf(200, 250, "85–105");
 // Story Shorts: told fast (~3.3 words/s like the reference channel, short pauses), 200–240 words is 60–75 s.
 export const StoryScript = scriptOf(200, 240, "60–75").superRefine((s, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["cast"], message });

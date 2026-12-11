@@ -226,6 +226,7 @@ export function Chat({ project, setProject, onOpen }: { project: string | null; 
         <select value={layout} onChange={(e) => setLayout(e.target.value)} aria-label="Video style">
           <option value="short">Short · B&amp;W money story (&lt;60s)</option>
           <option value="howto">How to build · 3D money Short (&lt;60s)</option>
+          <option value="drama">Pinoy drama · English voice, tear-jerker (~105s)</option>
           <option value="explained">Story Short (vertical)</option>
           <option value="blender">Blender Short (stick figures)</option>
           <option value="mono">Motivation</option>

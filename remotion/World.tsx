@@ -9,13 +9,17 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import type { Scene, Word } from "../server/schemas.ts";
+import { makeDrama } from "./drama.ts";
 import { compile } from "./drawn.tsx";
 import { Headline } from "./MonoLayer.tsx";
-import { FPS, H, W, font, impactReady } from "./theme.ts";
+import { phrasesOf } from "./phrases.ts";
+import { FPS, H, W, dramaReady, font } from "./theme.ts";
+import { rainOn, toonStage } from "./toon.ts";
 import { FOV, makeWorld, type World as Built } from "./worldkit.ts";
 
 // "How to build" Shorts (layout "howto"): one dark three.js world for the whole video, built piece by piece
 // by the project's draw/world.tsx with remotion/worldkit.ts. Its objects: remotion/props3d.ts, its materials: remotion/surfaces.ts.
+// Pinoy dramas (layout "drama") are played here too, in their own cartoon look: remotion/drama.ts and remotion/toon.ts.
 
 // the Studio plays a light version so it keeps up; renders get full size and shading
 const FAST = getRemotionEnvironment().isStudio;
@@ -35,14 +39,15 @@ const GRADE = {
     }`,
 };
 
-type Args = { scenes: Scene[]; words: Word[] };
+type Args = { scenes: Scene[]; words: Word[]; drama?: boolean };
 // The world's script, run once: its scene, its sounds, its cameras.
-const built = new Map<string, Built>();
-export function buildWorld(js: string, { scenes, words }: Args): Built {
-  const key = js + words.length + (scenes.at(-1)?.end ?? 0);
+type AnyWorld = Built & Partial<Pick<ReturnType<typeof makeDrama>, "aim" | "timeAt">>;
+const built = new Map<string, AnyWorld>();
+export function buildWorld(js: string, { scenes, words, drama }: Args): AnyWorld {
+  const key = `${!!drama}` + js + words.length + (scenes.at(-1)?.end ?? 0);
   let w = built.get(key);
   if (!w) {
-    w = makeWorld({ scenes, words });
+    w = (drama ? makeDrama : makeWorld)({ scenes, words }) as AnyWorld;
     (compile(js) as unknown as (w: Built["api"]) => void)(w.api);
     w.ready();
     built.clear(); // one world at a time in memory
@@ -64,6 +69,26 @@ function backdrop() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+let toonStaged: (ReturnType<typeof toonStage> & { world: AnyWorld; cam: THREE.PerspectiveCamera }) | undefined;
+function drawDrama(world: AnyWorld, frame: number, probe: boolean, out: CanvasRenderingContext2D) {
+  if (toonStaged?.world !== world) {
+    if (toonStaged) (toonStaged.composer.renderer.dispose(), toonStaged.composer.renderer.forceContextLoss());
+    const cam = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 400);
+    toonStaged = { ...toonStage(world.root, cam, [RW, RH], FAST), world, cam };
+    world.repaint();
+  }
+  const s = toonStaged;
+  if (probe && frame === 0) world.check(s.cam).forEach((x) => console.error(`WORLD_CHECK ${x}`));
+  world.pose(frame);
+  const { view } = world.placeCam(s.cam, frame);
+  world.aim!(s.cam, frame, RH);
+  world.light(frame, view);
+  const t = world.timeAt!(frame);
+  s.frame(t, view.c, view.dist);
+  out.drawImage(s.composer.renderer.domElement, 0, 0);
+  if (t.rain) rainOn(out, frame, RW, RH);
 }
 
 type Stage = { world: Built; composer: EffectComposer; cam: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; rim: THREE.DirectionalLight; fog: THREE.Fog };
@@ -120,25 +145,26 @@ function stageFor(world: Built): Stage {
   return (staged = { world, composer, cam, sun, rim, fog });
 }
 
-export function World({ js, scenes, words, captions = true, probe = false }: Args & { js: string; captions?: boolean; probe?: boolean }) {
+export function World({ js, scenes, words, drama = false, refrain, captions = true, probe = false }: Args & { js: string; refrain?: string; captions?: boolean; probe?: boolean }) {
   const frame = useCurrentFrame();
   const ref = useRef<HTMLCanvasElement>(null);
   const world = useMemo(() => {
     try {
-      return buildWorld(js, { scenes, words });
+      return buildWorld(js, { scenes, words, drama });
     } catch (e) {
       console.error(`WORLD_FAIL ${(e as Error).message}`); // the build step reads this and has it fixed (server/bots/howto.ts)
       return null;
     }
-  }, [js, scenes, words]);
+  }, [js, scenes, words, drama]);
   const [fonts, setFonts] = useState(false);
   const [handle] = useState(() => delayRender("loading the painted words' font"));
   useLayoutEffect(() => {
-    impactReady().catch(() => {}).finally(() => (setFonts(true), continueRender(handle)));
+    dramaReady().catch(() => {}).finally(() => (setFonts(true), continueRender(handle)));
   }, [handle]);
   useLayoutEffect(() => {
     if (!world || !fonts) return;
     try {
+      if (drama) return drawDrama(world, frame, probe, ref.current!.getContext("2d")!);
       const s = stageFor(world);
       if (probe && frame === 0) world.check(s.cam).forEach((x) => console.error(`WORLD_CHECK ${x}`));
       world.pose(frame);
@@ -162,12 +188,26 @@ export function World({ js, scenes, words, captions = true, probe = false }: Arg
       console.error(`WORLD_FAIL ${(e as Error).message}`);
       cancelRender(e);
     }
-  }, [world, frame, probe, fonts]);
+  }, [world, frame, probe, fonts, drama]);
   return (
     <AbsoluteFill style={{ background: "#000" }}>
       <canvas ref={ref} width={RW} height={RH} style={{ width: "100%", height: "100%" }} />
-      {captions && <Captions words={words} headline={scenes[0]?.headline} />}
+      {captions && (drama ? <Phrases words={words} refrain={refrain} /> : <Captions words={words} headline={scenes[0]?.headline} />)}
     </AbsoluteFill>
+  );
+}
+
+// A drama's captions: a few words at a time, rounded white letters with an ink edge high in the picture, the story's repeated line in yellow.
+function Phrases({ words, refrain }: { words: Word[]; refrain?: string }) {
+  const now = useCurrentFrame() / FPS;
+  const all = useMemo(() => phrasesOf(words, refrain), [words, refrain]);
+  const p = all.findLast((x) => now >= x.start - 0.05);
+  if (!p || now > p.end + 0.35) return null;
+  const k = interpolate(now - p.start, [-0.05, 0.08], [0.9, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  return (
+    <div style={{ position: "absolute", left: 70, right: 70, top: H * 0.17, height: 200, display: "flex", alignItems: "flex-end", justifyContent: "center", textAlign: "center", font: `400 ${p.refrain ? 92 : 78}px/1.08 ${font.round}`, color: p.refrain ? "#ffd94a" : "#fff", WebkitTextStroke: "18px #1c1310", paintOrder: "stroke fill", textWrap: "balance", transform: `scale(${k})` }}>
+      <span>{p.text}</span>
+    </div>
   );
 }
 

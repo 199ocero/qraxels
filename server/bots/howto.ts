@@ -3,12 +3,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { renderFrames, selectComposition } from "@remotion/renderer";
 import { z } from "zod";
+import { PLACES, THINGS } from "../../remotion/drama.ts";
+import { AGES, HAIRS, HATS, MOODS, POSES, SKINS, TOPS } from "../../remotion/people2d.ts";
 import { PROPS } from "../../remotion/props3d.ts";
 import { SURFACES } from "../../remotion/surfaces.ts";
+import { TIMES, TOON } from "../../remotion/toon.ts";
 import type { ExplainerProps } from "../../remotion/Explainer.tsx";
 import { OPUS, runClaude } from "../claude.ts";
 import type { Job } from "../office.ts";
-import { ROOT, dir } from "../project.ts";
+import { ROOT, dir, type Layout } from "../project.ts";
 import { playable, soundList } from "../sounds.ts";
 import { fill } from "./claude-bots.ts";
 import { toJs } from "./draw.ts";
@@ -16,21 +19,33 @@ import { bundleFor, dropBundle, propsOf } from "./remotion.ts";
 import { readVoiced, type VoicedScenes } from "./voice.ts";
 
 // "How to build" Shorts (layout "howto"): the whole video is one three.js world that grows, written as one file
-// (draw/world.tsx, prompts/draw-howto.md) and played by remotion/World.tsx.
+// (draw/world.tsx, prompts/draw-howto.md) and played by remotion/World.tsx. Pinoy dramas (layout "drama") are made the same
+// way with their own kit (remotion/drama.ts), prompts and example.
 const FPS = 30;
 const EVERY = 15; // the contact sheet: two frames a second
-const EXAMPLE = join(ROOT, "prompts", "howto", "bank.tsx");
+const EXAMPLE = { howto: join(ROOT, "prompts", "howto", "bank.tsx"), drama: join(ROOT, "prompts", "drama", "busog.tsx") };
+type Style = keyof typeof EXAMPLE;
+const styleOf = (layout: Layout): Style => (layout === "drama" ? "drama" : "howto");
 export const worldPath = (id: string) => dir(id, "draw", "world.tsx");
 export const worldOf = (id: string): string | undefined => (existsSync(worldPath(id)) ? toJs(readFileSync(worldPath(id), "utf8")) : undefined);
 
 // What's wrong with a world's code before anything is rendered.
-export function checkWorld(code: string): string[] {
+export function checkWorld(code: string, style: Style = "howto"): string[] {
   const out: string[] = [];
   if (!/export default function/.test(code)) out.push("the file must `export default function world(w) { … }`");
   if (/\b(Math\.random|Date\.now|performance\.now)\b|\b(setTimeout|requestAnimationFrame|fetch)\(|\b(globalThis|window|document|process)\.\w/.test(code)) out.push("no Math.random, clocks, timers, network, window or document: every frame must come out the same every time");
   if (/^\s*import\s(?!type)/m.test(code) || /\brequire\(/.test(code)) out.push("no imports: everything is on `w` (three.js itself is w.THREE)");
-  const none = [...code.matchAll(/w\.prop\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((x) => !PROPS[x]);
+  const none = [...code.matchAll(/w\.prop\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((x) => !PROPS[x] && !(style === "drama" && THINGS[x]));
   if (none.length) out.push(`there are no props called ${[...new Set(none)].join(", ")}; use names from the list, or build it`);
+  if (style === "drama") {
+    const named = (re: RegExp, all: object, what: string) => {
+      const bad = [...new Set([...code.matchAll(re)].map((m) => m[1]).filter((x) => !(x in all)))];
+      if (bad.length) out.push(`there are no ${what} called ${bad.join(", ")}; there are ${Object.keys(all).join(", ")}`);
+    };
+    named(/w\.place\(\s*"([^"]+)"/g, PLACES, "places");
+    named(/w\.time\([^"\n]*"([^"]+)"\s*\)/g, TIMES, "times of day");
+    if (!/w\.time\(/.test(code)) out.push("say what time of day it is: w.time(0, …)");
+  }
   const ids = new Set(Object.keys(playable()));
   const unknown = [...code.matchAll(/(?:w\.(?:sound|bed)\(\s*|sound:\s*)"([a-z_0-9]+)"/g)].map((m) => m[1]).filter((x) => ids.size && !ids.has(x));
   if (unknown.length) out.push(`there are no sounds called ${[...new Set(unknown)].join(", ")}; use ids from the list`);
@@ -99,13 +114,23 @@ export const stepsOf = (v: VoicedScenes) =>
   ].join("\n")).join("\n\n");
 
 // What the kit has ready, for both prompts.
-const kit = () => ({ props: Object.entries(PROPS).map(([k, v]) => `- "${k}": ${v}`).join("\n"), surfaces: SURFACES.join(", ") });
+const named = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `- "${k}": ${v}`).join("\n");
+const kit = (style: Style): Record<string, string> =>
+  style === "howto"
+    ? { props: named(PROPS), surfaces: SURFACES.join(", ") }
+    : {
+        props: named(THINGS), more: Object.keys(PROPS).join(", "), surfaces: Object.keys(TOON).join(", "), places: named(PLACES),
+        times: named(Object.fromEntries(Object.entries(TIMES).map(([k, t]) => [k, t.about]))),
+        people: `age: ${Object.keys(AGES).join(", ")} · skin: ${Object.keys(SKINS).join(", ")} · hair: ${HAIRS.join(", ")} · top: ${TOPS.join(", ")} · hat: ${HATS.join(", ")}`,
+        moods: MOODS.join(", "), poses: POSES.join(", "),
+      };
 
-const World = z.object({ code: z.string().min(400) }).superRefine((x, ctx) => checkWorld(x.code).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message })));
+const worldSchema = (style: Style) => z.object({ code: z.string().min(400) }).superRefine((x, ctx) => checkWorld(x.code, style).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message })));
 const Fix = z.object({ issues: z.array(z.string()), edits: z.array(z.object({ old: z.string().min(1), new: z.string() })) });
 const SLOW = 20 * 60_000; // a whole world is one long answer: no output for minutes is normal
 
-export const buildHowto: Job = async ({ state, note, activity, signal }) => {
+export const buildWorld: Job = async ({ state, note, activity, signal }) => {
+  const style = styleOf(state.layout);
   const v = readVoiced(state.id);
   const steps = stepsOf(v);
   const asked = [note, existsSync(dir(state.id, "draw", "note.txt")) ? readFileSync(dir(state.id, "draw", "note.txt"), "utf8") : ""].filter(Boolean).join("\n");
@@ -113,7 +138,7 @@ export const buildHowto: Job = async ({ state, note, activity, signal }) => {
   const fresh = !existsSync(worldPath(state.id));
   if (fresh) {
     activity("building the world");
-    const w = await runClaude({ model: OPUS, prompt: fill("draw-howto", { steps, ...kit(), sounds: soundList(), example: readFileSync(EXAMPLE, "utf8") }, asked || undefined), schema: World, timeoutMs: SLOW, signal });
+    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, ...kit(style), sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
     writeFileSync(worldPath(state.id), w.code);
   }
   const serveUrl = await bundleFor(dir(state.id), activity);
@@ -132,10 +157,10 @@ export const buildHowto: Job = async ({ state, note, activity, signal }) => {
         ? `It crashed, so there are no pictures yet: ${seen.crashed.join("; ").slice(0, 900)}`
         : `${seen.problems.length ? `Measured problems:\n${seen.problems.map((p) => `- ${p}`).join("\n")}\n\n` : ""}Look at every sheet with Read: ${seen.sheets.join(", ")}.`;
       const ask = asked && reviews < 2 ? `\n\nThe user asked for this, do it first:\n${asked}` : "";
-      const fix = await runClaude({ model: OPUS, prompt: fill("review-howto", { steps, ...kit(), wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
+      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, ...kit(style), wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
       if (!fix.edits.length) break;
       const next = applyEdits(code, fix.edits);
-      const bad = checkWorld(next.code);
+      const bad = checkWorld(next.code, style);
       if (bad.length) {
         fixed.push(`skipped a fix that wouldn't run (${bad[0].slice(0, 80)})`);
         break;

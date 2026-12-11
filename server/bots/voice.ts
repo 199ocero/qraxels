@@ -125,6 +125,7 @@ export async function elevenlabs(id: string, scenes: Scenes["scenes"], layout: s
 const CONTEXT = {
   calm: "Narrator of a calm YouTube explainer about money, talking to one curious viewer like a friend: warm, low, unhurried, with real surprise at the twists and weight on the payoff lines.",
   hype: "Coach giving a motivational speech about money, discipline and hard work: intense, with conviction that builds line by line, quiet and heavy on the hard truths, loud on the commands.",
+  drama: "A grown Filipino man telling one friend, in simple English, the true story of someone in his family who loved him: warm, slow and close, with love in the happy moments and his voice almost breaking on the sad ones, holding back tears. Always a full, clear speaking voice, never a whisper.",
 };
 const PCM_RATE = 24000;
 type InworldAlignment = { words: string[]; wordStartTimeSeconds: number[]; wordEndTimeSeconds: number[] };
@@ -151,6 +152,8 @@ export function takesOf(texts: string[], max = 1800): number[][] {
 // 0.52 s), so the pace matches. Found in the audio, not the word times (Inworld's word times run over the pauses).
 // Only silence is cut: a [chuckle] or a breath keeps its gap whole. Leading and trailing silence stay.
 const PAUSE_MAX = 0.35;
+// A drama breathes, but the voice also stopped up to 1.7 s inside a sentence (2026-12-11); its real silences are the script's.
+const DRAMA_PAUSE = 0.6;
 export function tightenPauses(clip: Int16Array, words: Word[], t0: number, max = PAUSE_MAX, rate = PCM_RATE): Int16Array {
   const f = Math.max(1, Math.round(rate / 100)); // 10 ms frames
   const n = Math.floor(clip.length / f);
@@ -192,7 +195,9 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
   // (2026-12-05: the same line alone was 5 dB crisper in 2-8 kHz). Other layouts keep one request per scene.
   const short = isShort(layout);
   const key = process.env.INWORLD_API_KEY;
-  const voiceId = (mono && process.env.INWORLD_VOICE_ID_MONO) || process.env.INWORLD_VOICE_ID || "Dennis";
+  const drama = layout === "drama";
+  const voiceId = drama ? process.env.INWORLD_VOICE_ID_DRAMA : (mono && process.env.INWORLD_VOICE_ID_MONO) || process.env.INWORLD_VOICE_ID || "Dennis";
+  if (!voiceId) throw new Error("Pinoy dramas have no voice yet: put an English Inworld voice id in INWORLD_VOICE_ID_DRAMA in .env");
   if (!key) throw new Error("VID_VOICE=inworld needs INWORLD_API_KEY in .env (the Base64 API credential from the Inworld Portal)");
   const pcm: Buffer[] = [];
   const words: Word[] = [];
@@ -221,7 +226,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
         audioConfig: { audioEncoding: "PCM", sampleRateHertz: PCM_RATE, speakingRate: layout === "howto" ? HOWTO_TEMPO : short ? shortTempo() : s.speed },
         deliveryMode: "CREATIVE",
         // Shorts carry their own steering tags, which end Reasoning anyway; the other layouts let it write the delivery.
-        synthesisContext: short ? { previousRequests } : { reasoning: "REASONING_ON", reasoningContext: mono ? CONTEXT.hype : CONTEXT.calm, previousRequests },
+        synthesisContext: short ? { previousRequests } : { reasoning: "REASONING_ON", reasoningContext: drama ? CONTEXT.drama : mono ? CONTEXT.hype : CONTEXT.calm, previousRequests },
         applyTextNormalization: "ON",
         timestampType: "WORD",
       }),
@@ -236,7 +241,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
     const got = joinNumbers(inworldWords(j.timestampInfo?.wordAlignment, t, take[0]), spokenWords.map((w) => w.word));
     got.forEach((w, n) => (w.scene = owner[n] ?? take.at(-1)!));
     const samples = new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~1)));
-    const tight = short ? tightenPauses(samples, got, t) : samples;
+    const tight = short ? tightenPauses(samples, got, t) : drama ? tightenPauses(samples, got, t, DRAMA_PAUSE) : samples;
     const clip = Buffer.from(tight.buffer, tight.byteOffset, tight.byteLength);
     words.push(...got);
     pcm.push(clip, pause);
@@ -290,7 +295,7 @@ export function inworldWords(a: InworldAlignment | undefined, offset: number, sc
       if (q && !inTag) {
         if (out.length) out[out.length - 1].word += q[1];
         held += q[2];
-      } else if (/^[$£€¥(“‘]+$/.test(w) || (opens && /^"+$/.test(w))) held += w;
+      } else if (/^[$£€¥(“‘]+$/.test(w) || (opens && /^["'’]+$/.test(w))) held += w;
       else if (out.length) out[out.length - 1].word += w;
       return;
     }
@@ -345,7 +350,7 @@ export const voice: Job = async ({ state, activity, signal }) => {
   const hype = state.layout === "mono";
   const kVoice = process.env.KOKORO_VOICE_MONO || "af_heart";
   // VID_VOICE_SHORT: every Short's engine (Inworld since 2026-12-03, ~3x cheaper than ElevenLabs); long videos as before.
-  const engine = (state.layout !== "long" && process.env.VID_VOICE_SHORT) || process.env.VID_VOICE_MONO || process.env.VID_VOICE || "kokoro";
+  const engine = (state.layout === "drama" && "inworld") || (state.layout !== "long" && process.env.VID_VOICE_SHORT) || process.env.VID_VOICE_MONO || process.env.VID_VOICE || "kokoro";
   const io = [dir(state.id, "scenes.json"), dir(state.id, "audio")];
   const extra = hype ? ["rage"] : [];
   let r;

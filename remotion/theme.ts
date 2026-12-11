@@ -3,6 +3,8 @@ import { Easing } from "remotion";
 import { loadFont as loadDisplay } from "@remotion/google-fonts/SpaceGrotesk";
 import { loadFont as loadMono } from "@remotion/google-fonts/JetBrainsMono";
 import { loadFont as loadImpact } from "@remotion/google-fonts/Anton";
+import { loadFont as loadRound } from "@remotion/google-fonts/LilitaOne";
+import { loadFont as loadHand } from "@remotion/google-fonts/PatrickHand";
 import { loadFont as loadHiero } from "@remotion/google-fonts/NotoSansEgyptianHieroglyphs";
 import { loadFont as loadCuneiform } from "@remotion/google-fonts/NotoSansCuneiform";
 import { loadFont as loadNoto } from "@remotion/google-fonts/NotoSans";
@@ -20,10 +22,16 @@ export const SAFE = { top: 220, bottom: 380, side: 70 };
 const impact = loadImpact("normal", { weights: ["400"], subsets: ["latin"] });
 // For canvases that paint words themselves: before this resolves they get the browser's serif.
 export const impactReady = impact.waitUntilDone;
+// The Pinoy dramas' captions, and the handwriting on their letters (latin has ñ; latin-ext has the peso sign).
+const round = loadRound("normal", { weights: ["400"], subsets: ["latin", "latin-ext"] });
+const hand = loadHand("normal", { weights: ["400"], subsets: ["latin", "latin-ext"] });
+export const dramaReady = () => Promise.all([impactReady(), round.waitUntilDone(), hand.waitUntilDone()]);
 export const font = {
   display: loadDisplay("normal", { weights: ["500", "700"], subsets: ["latin"] }).fontFamily,
   mono: loadMono("normal", { weights: ["400", "700"], subsets: ["latin"] }).fontFamily,
   impact: impact.fontFamily,
+  round: round.fontFamily,
+  hand: hand.fontFamily,
   // Real ancient scripts for the history pictures (Rosetta, Hieroglyphs, Tablet).
   hiero: loadHiero("normal", { weights: ["400"], subsets: ["egyptian-hieroglyphs"] }).fontFamily,
   cuneiform: loadCuneiform("normal", { weights: ["400"], subsets: ["cuneiform"] }).fontFamily,

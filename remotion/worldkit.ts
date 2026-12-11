@@ -6,6 +6,7 @@ import type { Hat, Mood, Outfit } from "./components/Figure3D.tsx";
 import type { DrawnSound } from "./drawn.tsx";
 import { makeProps } from "./props3d.ts";
 import { SURFACES, moneyMats, print, surface } from "./surfaces.ts";
+import { TOON, toonSurface } from "./toon.ts";
 import { FPS, H, W, font } from "./theme.ts";
 
 // The kit a "how to build" Short's one world is written with (projects/{id}/draw/world.tsx; prompts/draw-howto.md
@@ -95,7 +96,8 @@ function haloMap() {
   return (haloTex = new THREE.CanvasTexture(c));
 }
 
-export function makeWorld({ scenes, words }: { scenes: SceneIn[]; words: WordIn[] }) {
+// toon: the Pinoy drama look (remotion/drama.ts adds its people and places).
+export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; words: WordIn[]; toon?: boolean }) {
   const root = new THREE.Scene();
   const total = Math.ceil((scenes.at(-1)?.end ?? 1) * FPS);
   const effects: ((f: number) => void)[] = []; // run in the order they were written
@@ -150,8 +152,8 @@ export function makeWorld({ scenes, words }: { scenes: SceneIn[]; words: WordIn[
   const mat = (name: MatName = "concrete", shade = 1) => {
     const key = `${name}${shade}`;
     if (!mats.has(key)) {
-      const m = name === "glass" ? new THREE.MeshStandardMaterial({ color: "#a9c6d6", transparent: true, opacity: 0.26, roughness: 0.04, metalness: 0.1, depthWrite: false }) : surface(name, shade);
-      if (!m) throw new Error(`no material "${name}"; there are glass, ${SURFACES.join(", ")}, or a "#rrggbb"`);
+      const m = name === "glass" ? new THREE.MeshStandardMaterial({ color: "#a9c6d6", transparent: true, opacity: 0.26, roughness: 0.04, metalness: 0.1, depthWrite: false }) : toon ? (toonSurface(name, shade) as unknown as THREE.MeshStandardMaterial | null) : surface(name, shade);
+      if (!m) throw new Error(`no material "${name}"; there are glass, ${(toon ? Object.keys(TOON) : SURFACES).join(", ")}, or a "#rrggbb"`);
       mats.set(key, m);
     }
     return mats.get(key)!;
@@ -1018,7 +1020,7 @@ export function makeWorld({ scenes, words }: { scenes: SceneIn[]; words: WordIn[
     const i = Math.max(0, shots.findLastIndex((s) => f >= s.f));
     const v = viewAt(i, f);
     const [y, p] = [v.yaw * D, v.pitch * D];
-    const look = v.c.clone().addScaledVector(new THREE.Vector3(0, -1, 0), v.dist * TAN * 0.26); // the subject sits above the middle
+    const look = v.c.clone().addScaledVector(new THREE.Vector3(0, -1, 0), v.dist * TAN * (toon ? -0.14 : 0.26)); // the subject sits above the middle; under it in a drama, whose captions are at the top
     c.position.set(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p)).multiplyScalar(v.dist).add(look);
     for (const h of hits) {
       const t = f - h.f;
@@ -1082,7 +1084,7 @@ export function makeWorld({ scenes, words }: { scenes: SceneIn[]; words: WordIn[
     const beats = [...new Set([...marks, ...shots.map((s) => s.f), total])].filter((f) => f >= 0 && f <= total).sort((a, b) => a - b);
     beats.forEach((f, i) => {
       const gap = f - (beats[i - 1] ?? 0);
-      if (gap > 2.6 * FPS) out.push(`scene ${sceneAt(f - gap)} (frames ${beats[i - 1] ?? 0}–${f}): nothing new happens for ${(gap / FPS).toFixed(1)} s`);
+      if (gap > (toon ? 5 : 2.6) * FPS) out.push(`scene ${sceneAt(f - gap)} (frames ${beats[i - 1] ?? 0}–${f}): nothing new happens for ${(gap / FPS).toFixed(1)} s`);
     });
     return out;
   };
@@ -1101,7 +1103,7 @@ export function makeWorld({ scenes, words }: { scenes: SceneIn[]; words: WordIn[
     walk: go, hold, ride, drop, pop, grow, move, turn, shake, hide, show, fade, glow, arrow, dust, debris, sparks, sound, bed, ground, tunnel, pit, holey, cam,
   };
   const repaint = () => painted.forEach((p) => p());
-  return { api, root, total, pose, placeCam, light, ready, check, soundsByScene, repaint };
+  return { api, root, total, pose, placeCam, light, ready, check, soundsByScene, repaint, kit: { add, track, effects, late, marks, sounds, painted, num, start } };
 }
 export type World = ReturnType<typeof makeWorld>;
 export type W = World["api"];

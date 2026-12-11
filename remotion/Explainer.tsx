@@ -45,6 +45,9 @@ export type ExplainerProps = {
   short?: boolean;
   // "How to build" Shorts: the whole video's one 3D world, compiled to JS (remotion/World.tsx), in place of every picture.
   world?: string;
+  // Pinoy dramas: `world` is drawn in their cartoon look (remotion/drama.ts), and the story's repeated line is captioned in yellow.
+  drama?: boolean;
+  refrain?: string;
   // Per scene: its own drawing compiled to JS (server/bots/draw.ts), or null to play the library component.
   drawn?: (string | null)[];
   // Story Shorts: the cast's looks by name (script.json cast → lookOf), handed to every drawing as `cast`.
@@ -384,9 +387,9 @@ function EndCard({ text, total }: { text: string; total: number }) {
 }
 
 // A broken world plays silent here; World itself logs why (WORLD_FAIL).
-function worldSounds(js: string, scenes: Scene[], words: Word[]) {
+function worldSounds(js: string, scenes: Scene[], words: Word[], drama: boolean) {
   try {
-    return buildWorld(js, { scenes, words }).soundsByScene();
+    return buildWorld(js, { scenes, words, drama }).soundsByScene();
   } catch {
     return scenes.map(() => []);
   }
@@ -394,7 +397,7 @@ function worldSounds(js: string, scenes: Scene[], words: Word[]) {
 
 // Contrast pivots at mid-grey: the lit #bbb–#ececec figure lifts toward white, #1a1a1a–#3a3a3a backgrounds sink a little.
 export const SHORT_GRADE = "contrast(1.2) brightness(1.12)";
-export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds, world }: ExplainerProps) {
+export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds, world, drama = false, refrain }: ExplainerProps) {
   const music = maybe ?? undefined; // null = no music (see propsOf)
   // B&W Shorts: a drawing paints its words on the things they name; Frame's boxed label stamp floated over the picture
   // like stray UI (user, 2026-12-04), so it's dropped there (its pop sound with it).
@@ -413,7 +416,7 @@ export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0,
   const durOf = (s: Scene, i: number) => Math.max(1, Math.round(((s.end ?? (s.start ?? 0) + 3) + (i === scenes.length - 1 ? outroOf(loop) : 0)) * FPS) - from(s));
   const wordsOf = (s: Scene, i: number) => words.filter((x) => x.scene === i).map((x) => ({ word: x.word, start: x.start - (s.start ?? 0) }));
   // Each drawing's own sounds (its place's ambience, its foley), worked out once.
-  const drawnSounds = useMemo(() => (world ? worldSounds(world, scenes, words) : blenderSounds ? scenes.map((_, i) => blenderSounds[i] ?? []) : scenes.map((s, i) => (drawn[i] ? soundsOf(drawn[i]!, { dur: durOf(s, i), w: wordsOf(s, i) }) : null))), [scenes, words, drawn, blenderSounds, world]);
+  const drawnSounds = useMemo(() => (world ? worldSounds(world, scenes, words, drama) : blenderSounds ? scenes.map((_, i) => blenderSounds[i] ?? []) : scenes.map((s, i) => (drawn[i] ? soundsOf(drawn[i]!, { dur: durOf(s, i), w: wordsOf(s, i) }) : null))), [scenes, words, drawn, blenderSounds, world, drama]);
   // Blender Shorts have no library pictures (their scenes carry no component).
   const visuals = blenderVideo || world ? [] : scenes.map((s, i) => {
     const dur = durOf(s, i);
@@ -441,7 +444,7 @@ export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0,
     );
   });
   const picture = world ? (
-    <World js={world} scenes={scenes} words={words} captions={captions} probe={probe} />
+    <World js={world} scenes={scenes} words={words} drama={drama} refrain={refrain} captions={captions} probe={probe} />
   ) : blenderVideo ? (
     <>
       <Video src={staticFile(blenderVideo)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />

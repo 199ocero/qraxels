@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type RenderMediaOptions } from "@remotion/renderer";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isShort, isStory, readJson, writeJson, type Layout, type State } from "../project.ts";
+import { ROOT, dir, isShort, isStory, isWorld, readJson, writeJson, type Layout, type State } from "../project.ts";
 import { CoverCheck, Review, castLooks, chaptersOf, type FactCheck, type Scene, type Script } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { fill } from "./claude-bots.ts";
@@ -12,7 +12,7 @@ import { readVoiced, run, type VoicedScenes } from "./voice.ts";
 import { drawCover, drawPath, drawScenes, drawnOf, markWideOnly, readNeeds, tallAsOf } from "./draw.ts";
 import { earshotCheck, playable, sourceSounds } from "../sounds.ts";
 import { bakeOf, buildBlender, renderBlender, renderThree } from "./blender.ts";
-import { buildHowto, worldOf } from "./howto.ts";
+import { buildWorld, worldOf } from "./howto.ts";
 import { musicDirFor, musicLibrary } from "../music.ts";
 import type { ExplainerProps } from "../../remotion/Explainer.tsx";
 import type { ThumbnailProps } from "../../remotion/Thumbnail.tsx";
@@ -57,7 +57,8 @@ export const propsOf = (v: VoicedScenes, id: string, tracks: Track[] = [], layou
   // Blender Shorts: the picture is the Blender render; the scenes' own sounds come from their scene files.
   if (layout === "blender") Object.assign(props, { story: true, drawn: [], blenderVideo: "blender.mp4", blenderSounds: bakeOf(id).sounds });
   // "How to build" Shorts: the picture is one 3D world (remotion/World.tsx).
-  if (layout === "howto") Object.assign(props, { drawn: [], world: worldOf(id) });
+  if (isWorld(layout)) Object.assign(props, { drawn: [], world: worldOf(id) });
+  if (layout === "drama") Object.assign(props, { drama: true, refrain: readJson<Script>(dir(id, "script.json")).refrain });
   if (layout !== "long") return props;
   // Long videos render 16:9, split screen, with the chapter titles beside the picture, and a new track each chapter:
   // the rotation continues from this video's track, each played from the top.
@@ -75,7 +76,7 @@ export const tracksFor = (activity: (l: string) => void, state: State) => {
   const run_ = (args: string[]) => run("uv", args);
   // Story Shorts and money-story Shorts rotate through story/ (STORY_MUSIC pins one); the calm "corporate" tracks were wrong
   // for a con story (user, 2026-12-03). EXPLAINED_MUSIC names a calm track, so it never applies there.
-  const pick = isStory(state.layout) || isShort(state.layout) ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
+  const pick = state.layout === "drama" ? process.env.DRAMA_MUSIC || "emotional-piano.mp3" : isStory(state.layout) || isShort(state.layout) ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
   return musicLibrary(run_, musicDirFor(state.layout), state.music ?? pick, relative(join(ROOT, "public"), musicDirFor(state.layout)));
 };
 
@@ -181,7 +182,7 @@ const frameOf = (wide?: boolean) =>
     : { frame: "vertical 1080x1920", unsafe: "important content inside the unsafe areas (top 220px and bottom 380px are covered by platform UI)" };
 
 // shortcut: bundling and stills don't stop on cancel (they're short); Office discards their result.
-export const build: Job = async (ctx) => (ctx.state.layout === "blender" ? buildBlender(ctx) : ctx.state.layout === "howto" ? buildHowto(ctx) : buildRemotion(ctx));
+export const build: Job = async (ctx) => (ctx.state.layout === "blender" ? buildBlender(ctx) : isWorld(ctx.state.layout) ? buildWorld(ctx) : buildRemotion(ctx));
 
 const buildRemotion: Job = async ({ state, note, activity, signal }) => {
   const serveUrl = await bundleFor(dir(state.id), activity, true);
@@ -311,7 +312,7 @@ export const render: Job = async ({ state, activity, signal }) => {
       composition,
       inputProps: props,
       codec: "h264",
-      ...(state.layout === "howto" ? { concurrency: 2 } : {}), // each tab holds the whole 3D world
+      ...(isWorld(state.layout) ? { concurrency: state.layout === "drama" ? 1 : 2 } : {}), // each tab holds the whole 3D world; a drama's two passed 4 GB
       outputLocation: dir(state.id, "out.mp4"),
       ffmpegOverride: louder,
       onProgress: ({ progress }) => {
@@ -333,8 +334,10 @@ export const render: Job = async ({ state, activity, signal }) => {
       // first view (the chocolate Short's pinned comment went up 5 h late), and no disclaimer.
       const short = isShort(state.layout);
       const steps = state.layout === "howto" && script.steps ? `\n\nHow it works:\n${script.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}` : "";
-      const head = (short && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title) + steps;
-      writeFileSync(dir(state.id, "description.txt"), videoDescription(head, chapters, fc, credit, !short && state.layout !== "built"));
+      const post = short || state.layout === "drama";
+      const made = state.layout === "drama" ? "\n\nThis story is made up." : ""; // told as "I", so it says it is fiction
+      const head = (post && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title) + steps + made;
+      writeFileSync(dir(state.id, "description.txt"), videoDescription(head, chapters, fc, credit, !post && state.layout !== "built"));
       if (script.pinned_comment) writeFileSync(dir(state.id, "comment.txt"), pinnedComment(script.pinned_comment, !!props.wide));
     }
     const songs = props.chapterMusic?.length ? props.chapterMusic : props.music ? [props.music] : [];
@@ -517,7 +520,7 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
     const lines = video.scenes.map((s) => s.narration ?? "");
     activity("drawing the thumbnail");
     // Blender and "how to build" Shorts' covers are frames of their own render (with the title), not a drawing.
-    const drawn = state.layout === "blender" || state.layout === "howto" ? undefined : ((await drawCover(state, "video", title, lines, !!video.wide, signal)) ?? undefined);
+    const drawn = state.layout === "blender" || isWorld(state.layout) ? undefined : ((await drawCover(state, "video", title, lines, !!video.wide, signal)) ?? undefined);
     const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps: { video, title, cover: drawn }, chromiumOptions });
     // renderStill hands the component composition.props, not inputProps: each cover/title needs its own props here,
     // or every thumbnail renders the first one. Size depends only on `video`, so the rest of the composition holds.
@@ -541,7 +544,7 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
       }
     };
     const cover = drawn && (await atPhoneSize("video", title, drawn));
-    const frames = cover ? [0] : state.layout === "howto" ? buildFrames(video.scenes) : thumbFrames(video.scenes);
+    const frames = cover ? [0] : isWorld(state.layout) ? buildFrames(video.scenes) : thumbFrames(video.scenes);
     const inputProps = { video, title, cover };
     for (const [i, frame] of frames.entries()) {
       activity(`thumbnail ${i + 1}/${frames.length}`);

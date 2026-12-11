@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isShort, isStory, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
-import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
+import { ROOT, dir, isShort, isStory, isWorld, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
+import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, DramaScript, DRAMA_SECTIONS, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { rand, seedOf } from "../../remotion/mono.ts";
 
@@ -192,6 +192,34 @@ export function howtoIssues(beats: { section?: string; narration: string }[]): s
   return [...out, ...(sloppy(beats.map((b) => b.narration).join(" ")).length ? [`use plain everyday words instead of: ${sloppy(beats.map((b) => b.narration).join(" ")).join(", ")}`] : []), ...(quietTags(beats.map((b) => b.narration).join(" ")).length ? ["voice directions must be loud and lively, never low or quiet"] : [])];
 }
 
+// The tear-jerker formula, measured on the user's reference video (2026-12-11, "ai pinoy drama"): a first-person confession, one
+// line said again and again that means something else at the end, small moments instead of feelings, the truth found too late,
+// and a few seconds without a word to cry in.
+export const DRAMA_HOOK_WORDS = 24; // ~11 s
+const plain = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim()} `;
+export function dramaIssues({ beats, refrain }: { beats: { section?: string; narration: string; silence?: number }[]; refrain?: string }): string[] {
+  const out: string[] = [];
+  const all = beats.map((b) => b.narration).join(" ");
+  if (/\[/.test(all)) out.push("no [voice directions]: write only what is said; the voice finds the feeling itself");
+  if (spoken(beats[0]?.narration ?? "") > DRAMA_HOOK_WORDS) out.push(`the hook is ${spoken(beats[0].narration)} words; cut it to ${DRAMA_HOOK_WORDS} or fewer`);
+  if (!/ (i|my|me|we|our) /.test(plain(beats[0]?.narration ?? ""))) out.push("the hook is the storyteller's own confession, so it says \"I\" or \"my\"");
+  // an English voice can't say these: "Nanay" came out as "na nay" (2026-12-11)
+  const tagalog = plain(all).match(/ (nanay|nay|inay|tatay|tay|itay|anak|kuya|lola|lolo|po|opo|ako|ko|ang|ng|mga|ulam|baon|tutong|yaya)(?= )/g) ?? [];
+  if (tagalog.length) out.push(`the voice is English and says Tagalog words wrong; say it in plain English (found: ${[...new Set(tagalog.map((x) => x.trim()))].join(", ")})`);
+  const line = refrain && plain(refrain);
+  if (!line) out.push("give the refrain: the short line that comes back");
+  else {
+    const said = beats.map((b) => plain(b.narration).split(line).length - 1);
+    const n = said.reduce((a, b) => a + b, 0);
+    if (n < 3 || n > 5) out.push(`the refrain "${refrain}" is said ${n} times word for word; say it 3 to 5 times`);
+    else if (said.findLastIndex((x) => x > 0) < beats.length / 2) out.push("the refrain must come back in the second half, where it means something else");
+  }
+  const quiet = beats.map((b) => b.silence ?? 0);
+  if (Math.max(...quiet) < 3) out.push('one beat needs "silence" of 3 to 5 seconds after its words, right after the truth lands, so people have time to cry');
+  if (quiet.reduce((a, b) => a + b, 0) > 12) out.push("the silences add up to more than 12 seconds; keep the one or two that matter");
+  return out;
+}
+
 export const script: Job = async ({ state, note, activity, signal }) => {
   const past = pastMono(state, "script.json").slice(-8).map((p) => readJson<Script>(dir(p.id, "script.json")));
   const used = new Set(past.flatMap((p) => [...runs(p.beats.map((b) => b.narration).join(" "))]));
@@ -199,7 +227,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const n = pastMono(state, "state.json").length;
   const angle = state.layout === "built" ? BUILT_ANGLES[n % BUILT_ANGLES.length] : ANGLES[n % ANGLES.length];
   // Long videos are paced by their chapters instead of one section wave.
-  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : [ExplainedScript, EXPLAINED_SECTIONS];
+  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : state.layout === "drama" ? [DramaScript, DRAMA_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
   // Shorts are made-up swap stories (2026-12-08): no research, no fact check.
   const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
   const write = (fix?: string) =>
@@ -235,6 +263,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
         if (state.layout === "howto" && !x.steps) ctx.addIssue({ code: "custom", path: ["steps"], message: "write the build as 4–8 plain steps for the post's description" });
         if (state.layout === "howto") howtoIssues(x.beats).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
+        if (state.layout === "drama") dramaIssues(x).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
       }),
       onActivity: activity,
@@ -244,7 +273,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   rmSync(dir(state.id, "factcheck.json"), { force: true });
   let checked = "";
   // The calm styles state facts from memory: check each flagged claim on the web; a wrong one goes back to Sky once.
-  if (state.layout !== "mono" && !isShort(state.layout) && s.flagged_claims.length) {
+  if (state.layout !== "mono" && state.layout !== "drama" && !isShort(state.layout) && s.flagged_claims.length) {
     try {
       let fc = await factCheck(state.topic, s, activity, signal);
       const wrong = fc.claims.filter((c) => c.verdict === "wrong");
@@ -322,7 +351,8 @@ export function writeScript(id: string, s: Script): number {
   const words = s.beats.map((b) => b.narration.replace(/\[[^\]]*\]/g, " ")).join(" ").split(/\s+/).filter(Boolean).length; // [tags] aren't spoken
   // Measured speaking rates: Shorts ~3.1 words/s (nickel, RBA videos at SHORT_TEMPO 1.15), the calm styles ~2.25 with their pauses.
   const layout = load(id).layout;
-  const secs = Math.round(words / (layout === "mono" ? 2.5 : isShort(layout) ? 3.1 : 2.25));
+  const silent = s.beats.reduce((t, b) => t + (b.silence ?? 0), 0);
+  const secs = Math.round(words / (layout === "mono" ? 2.5 : isShort(layout) ? 3.1 : layout === "drama" ? 2.4 : 2.25) + silent);
   writeFileSync(
     dir(id, "script.md"),
     [
@@ -523,9 +553,9 @@ async function longScenes(s: Script, vars: Record<string, string>, pal: ReturnTy
   return { scenes };
 }
 
-export const scenes: Job = async (ctx) => (ctx.state.layout === "blender" ? blenderScenes(ctx) : ctx.state.layout === "howto" ? howtoScenes(ctx) : libraryScenes(ctx));
+export const scenes: Job = async (ctx) => (ctx.state.layout === "blender" ? blenderScenes(ctx) : isWorld(ctx.state.layout) ? worldScenes(ctx) : libraryScenes(ctx));
 
-// "How to build" Shorts: the script's beats already are the steps of the build, each with its picture, so they're the
+// "How to build" Shorts and Pinoy dramas: the script's beats already are the steps of the build (or the story's moments), each with its picture, so they're the
 // scenes as they stand (no director call). The component is never shown: the whole video is one 3D world (World.tsx).
 // A long title shows on two lines, broken at the space nearest its middle, so "HOW TO BUILD A …" is never cut or dropped.
 export function titleLines(title: string): string {
@@ -534,7 +564,7 @@ export function titleLines(title: string): string {
   const at = [...t.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - t.length / 2) - Math.abs(b - t.length / 2))[0];
   return at === undefined ? t : `${t.slice(0, at)}\n${t.slice(at + 1)}`;
 }
-export const howtoScenes: Job = async ({ state, note }) => {
+export const worldScenes: Job = async ({ state, note }) => {
   const s = readJson<Script>(dir(state.id, "script.json"));
   const plan = Scenes.parse({
     scenes: s.beats.map((b, i) => ({
@@ -548,7 +578,9 @@ export const howtoScenes: Job = async ({ state, note }) => {
       props: {},
     })),
   });
-  plan.scenes[0].headline = titleLines(s.title); // after the parse: the 24-letter limit is the swap Shorts' one-line headline
+  // a drama breathes between its moments and goes silent where the script says; set after the parse, whose limit is 1.5 s
+  if (state.layout === "drama") plan.scenes.forEach((x, i) => (x.pause_after = s.beats[i].silence || 0.35));
+  else plan.scenes[0].headline = titleLines(s.title); // after the parse: the 24-letter limit is the swap Shorts' one-line headline
   writeJson(dir(state.id, "scenes.json"), plan);
   rmSync(dir(state.id, "draw"), { recursive: true, force: true });
   // "Fix the visuals" sends its note here; the world is what it is about, so it's kept for the build step.

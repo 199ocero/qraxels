@@ -9,7 +9,7 @@ import type { Track } from "../remotion/mono.ts";
 export const MUSIC_DIR = join(ROOT, "public", "sound", "music");
 const AUDIO = /\.(mp3|wav|ogg|flac)$/i;
 // Explainers use the calm tracks; story Shorts ("explained") their own playful/tense ones in story/.
-export const musicDirFor = (layout: Layout) => (layout === "mono" ? MUSIC_DIR : join(MUSIC_DIR, isStory(layout) || isShort(layout) ? "story" : "calm"));
+export const musicDirFor = (layout: Layout) => (layout === "mono" || layout === "drama" ? MUSIC_DIR : join(MUSIC_DIR, isStory(layout) || isShort(layout) ? "story" : "calm"));
 export const musicFiles = (d: string) => (existsSync(d) ? readdirSync(d).filter((f) => AUDIO.test(f)).sort() : []);
 
 type Info = { size: number; mtime: number; bpm: number; downbeat: number; drop: number | null; duration: number; level: number; mid: number; start: number };
