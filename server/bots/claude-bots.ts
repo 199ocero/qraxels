@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Job } from "../office.ts";
+import { pickLooks } from "../howto-looks.ts";
 import { ROOT, dir, isShort, isStory, isWorld, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
 import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, DramaScript, DRAMA_SECTIONS, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
@@ -170,13 +171,24 @@ export const weapon = (t: string) => /\b(shot ?guns?|shotgunned|guns?|rifles?|pi
 
 // The "how to build" formula, measured on the user's three reference videos (2026-12-10): open on "You" doing one simple thing,
 // break it within ~5 s, then a problem ("But …") and its fix ("So you …") every 6–10 s, and "Congratulations. You just …".
-export const HOWTO_HOOK_WORDS = 16; // ~5 s: the references' first "But" lands at 3.8–4.8 s
+export const HOWTO_HOOK_WORDS = 14; // ~4 s: the 13- and 14-word hooks (bank, ATM) kept ~90% at 0:06, the 15-word ones 77–84% (Facebook, 2026-12-11)
+// Seven of the payday loan's 14 steps stood at one counter and the user saw "the scenes are repeating" (2026-12-11).
+export function placeIssues(beats: { place?: string }[]): string[] {
+  const at = beats.slice(0, -1).map((b) => b.place?.trim().toLowerCase() ?? ""); // the last picture shows everything
+  if (at.some((p) => !p)) return ["give every beat its place, a few words, the same words each time the video is back there"];
+  const count = new Map<string, number>();
+  for (const p of at) count.set(p, (count.get(p) ?? 0) + 1);
+  const out = [...count].filter(([, n]) => n > 3).map(([p, n]) => `${n} beats happen at "${p}"; at most 3 may, so move the others somewhere new`);
+  if (count.size < 5) out.push(`the video has only ${count.size} places; use at least 5 that look nothing alike`);
+  if (at.some((p, i) => i > 1 && p === at[i - 1] && p === at[i - 2])) out.push("three beats in a row are in the same place; go somewhere else by the third");
+  return out;
+}
 export function howtoIssues(beats: { section?: string; narration: string }[]): string[] {
   const said = (t: string) => t.replace(/\[[^\]]*\]/g, " ").trim();
   const out: string[] = [];
   const [first, last] = [beats[0], beats.at(-1)];
   if (first?.section !== "hook" || !/^you\b/i.test(said(first.narration))) out.push('the first beat is the hook and starts with "You" doing one simple thing with an everyday object');
-  if (first && spoken(first.narration) > HOWTO_HOOK_WORDS) out.push(`the hook is ${spoken(first.narration)} words; cut it to ${HOWTO_HOOK_WORDS} or fewer, so the first problem lands by second 5`);
+  if (first && spoken(first.narration) > HOWTO_HOOK_WORDS) out.push(`the hook is ${spoken(first.narration)} words; cut it to ${HOWTO_HOOK_WORDS} or fewer, so the first problem lands by second 4`);
   if (last?.section !== "close" || !/^congratulations\b/i.test(said(last.narration))) out.push('the last beat is the close and starts with "Congratulations."');
   const mid = beats.slice(1, -1);
   if (mid[0]?.section !== "problem") out.push("the second beat must be the first problem");
@@ -230,10 +242,13 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : state.layout === "drama" ? [DramaScript, DRAMA_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
   // Shorts are made-up swap stories (2026-12-08): no research, no fact check.
   const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
+  const looks = state.layout === "howto" ? pickLooks(state.id) : undefined;
+  const opened = looks ? past.slice(-5).map((p) => `- ${p.beats[0].visual_idea}`).join("\n") : "";
+  const fresh: Record<string, string> = looks ? { you: looks.you.say, villain: looks.villain.say, opening: `${looks.opening.say}. Your face: ${looks.opening.mood}`, opened: opened || "- none yet" } : {};
   const write = (fix?: string) =>
     runClaude({
       model: OPUS,
-      prompt: fill("script", { topic: state.topic, avoid, angle, research }, [note, fix].filter(Boolean).join("\n\n") || undefined, ...variantsOf(state)),
+      prompt: fill("script", { topic: state.topic, avoid, angle, research, ...fresh }, [note, fix].filter(Boolean).join("\n\n") || undefined, ...variantsOf(state)),
       schema: (schema as typeof Script).superRefine((x, ctx) => {
         // a "how to build" close always says "Congratulations. You just turned a …", so it's no copy
         const own = state.layout === "howto" ? x.beats.slice(0, -1) : x.beats;
@@ -262,7 +277,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         if (quiet.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these directions make the voice go low or whisper; rewrite them in a full, normal voice with a loud, punchy feeling ("loud and urgent", "firm and emphatic", "shocked"): ${quiet.join(", ")}` });
         if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
         if (state.layout === "howto" && !x.steps) ctx.addIssue({ code: "custom", path: ["steps"], message: "write the build as 4–8 plain steps for the post's description" });
-        if (state.layout === "howto") howtoIssues(x.beats).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
+        if (state.layout === "howto") [...howtoIssues(x.beats), ...placeIssues(x.beats)].forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (state.layout === "drama") dramaIssues(x).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
       }),
@@ -570,7 +585,7 @@ export const worldScenes: Job = async ({ state, note }) => {
     scenes: s.beats.map((b, i) => ({
       purpose: i === 0 ? "hook" : i === s.beats.length - 1 ? "outro" : "explain",
       narration: b.narration,
-      shot: b.visual_idea.slice(0, 400),
+      shot: `${b.place ? `[${b.place}] ` : ""}${b.visual_idea.slice(0, 400)}`,
       speed: 1,
       pause_after: 0,
       energy: "calm",

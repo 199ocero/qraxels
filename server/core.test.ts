@@ -1099,6 +1099,9 @@ test("how to build Shorts: the formula, the world file's checks and its edits", 
   assert.equal(titleLines("How to Build a Bank"), "HOW TO BUILD A BANK");
   assert.equal(titleLines("How to Build a Credit Card Company"), "HOW TO BUILD A\nCREDIT CARD COMPANY");
   assert.equal(howtoIssues([beat("hook", "Have you ever wondered?"), ...good.slice(1)]).length, 1);
+  // the credit card hook: 15 words, its "But" came at 4.6 s and lost 21 points by 0:06
+  assert.ok(howtoIssues([beat("hook", "You hand a stranger your wallet full of CASH and call it a credit card."), ...good.slice(1)]).some((x) => /second 4/.test(x)));
+  assert.deepEqual(howtoIssues([beat("hook", "You stuff a MILLION dollars under your mattress and call it a bank."), ...good.slice(1)]), []);
   assert.ok(howtoIssues([good[0], ...rounds(6).slice(1), good.at(-1)!]).some((x) => /first problem/.test(x)));
   assert.ok(howtoIssues([good[0], ...rounds(4), good.at(-1)!]).some((x) => /5–7/.test(x)));
   // the example the world's writer learns from must itself pass
@@ -1131,6 +1134,35 @@ test("how to build worlds play the same at any frame, in any order", async () =>
   assert.deepEqual(w.soundsByScene()[0], [{ id: "safe_slam", f: 30, vol: 0.5 }]);
 });
 
+test("how to build videos: the ground opens only under an underground camera, and looks, openings and places change", async () => {
+  const { makeWorld } = await import("../remotion/worldkit.ts");
+  const w = makeWorld({ scenes: [{ start: 0, end: 10 }], words: [] });
+  const { api } = w;
+  const plain = new api.THREE.MeshBasicMaterial();
+  const shelf = api.box([1, 1, 1], [0, 0, 0], plain);
+  const vault = api.box([1, 1, 1], [0, -3, 0], plain);
+  const front = w.kit.runOn(-5, 5, 0, plain);
+  api.cam(0, [0, 1, 0], { size: 4 }); // a big box round a point above the ground doesn't count as underground
+  api.cam(60, [shelf, vault], { dur: 20 });
+  api.cam(150, shelf, { dur: 20 });
+  w.ready();
+  const seen = (f: number) => (w.pose(f), [front.visible, front.position.z > 0]);
+  assert.deepEqual(seen(30), [true, false]);
+  assert.deepEqual(seen(70), [true, true]); // sliding away
+  assert.deepEqual(seen(100), [false, true]);
+  assert.deepEqual(seen(200), [true, false]); // closed again
+  const { looksAt } = await import("./howto-looks.ts");
+  for (let n = 0; n < 20; n++) for (const k of ["you", "villain", "opening"] as const) assert.notDeepEqual(looksAt(n)[k], looksAt(n + 1)[k]);
+  const { placeIssues } = await import("./bots/claude-bots.ts");
+  const at = (...p: string[]) => placeIssues([...p, "all"].map((place) => ({ place })));
+  assert.deepEqual(at("kitchen", "street", "Street", "bank", "shop", "home", "shop"), []);
+  assert.ok(at("shop", "shop", "shop", "shop", "home", "bank").length >= 3);
+  const { greedyIssue, withLooks } = await import("./bots/howto.ts");
+  assert.equal(greedyIssue('mood: "greedy"'), "");
+  assert.match(greedyIssue('"greedy" "greedy"'), /2 times/);
+  assert.match(withLooks("export default function world(w) {\n  w.ground({});\n}", looksAt(0)), /^export default function world\(w\) \{\n  w\.cast\(/);
+});
+
 test("how to build worlds: a glowing thing lights the place, and only while it is there", async () => {
   const { makeWorld } = await import("../remotion/worldkit.ts");
   const w = makeWorld({ scenes: [{ start: 0, end: 4 }], words: [] });
@@ -1149,6 +1181,30 @@ test("how to build worlds: a glowing thing lights the place, and only while it i
   assert.deepEqual(lit(0), [3]);
   assert.deepEqual(lit(70), []);
   assert.throws(() => w.api.glowMat("orange" as never), /no light colour "orange"/);
+});
+
+test("how to build people: what they hold stays in their hands, and every frame is the same in any order", async () => {
+  const { makeWorld } = await import("../remotion/worldkit.ts");
+  const w = makeWorld({ scenes: [{ start: 0, end: 4 }], words: [] });
+  const { api } = w;
+  const man = api.person({ at: [0, 0, 0], face: "right", who: "villain", mood: "laugh" });
+  const cash = api.box([0.3, 0.1, 0.2], [9, 9, 9], new api.THREE.MeshBasicMaterial());
+  api.hold(man, cash, 10, 100);
+  api.walk(man, 20, 60, [4, 0, 0]);
+  api.hide(man, 80);
+  api.cam(0, [0, 1, 0]);
+  w.ready();
+  const cam = new api.THREE.PerspectiveCamera();
+  const at = (f: number) => (w.pose(f), w.placeCam(cam, f), w.aim(cam, f, 1920), [cash.visible, ...cash.position.toArray().map((v) => Math.round(v * 100) / 100)]);
+  const [x, y] = [at(70)[1] as number, at(70)[2] as number];
+  assert.ok(x > 4.2 && x < 4.8 && y > 0.5 && y < 1, `held at ${x}, ${y}`); // in front of him, at his chest
+  const mid = at(40);
+  assert.deepEqual(at(5).slice(1), [9, 9, 9]);
+  assert.deepEqual(at(40), mid);
+  assert.equal(at(90)[0], false); // gone with him
+  assert.throws(() => api.person({ at: [0, 0, 0], who: "cousin" }), /no who "cousin"; there are you, villain/);
+  assert.throws(() => api.act(man, 0, 10, "dance"), /no pose "dance"/);
+  assert.throws(() => api.mood(man, 0, "bored"), /no mood "bored"/);
 });
 
 test("Pinoy dramas: the script's rules, the example world, the captions", async () => {

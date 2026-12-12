@@ -4,7 +4,7 @@ export default function world(w) {
   w.ground({ cut: 2.2, soil: 3.6 });
 
   // ---- the house, open at the front like a doll's house ----
-  w.box([8.4, 0.06, 6.2], [0, 0, -0.95], w.holey(w.mat("wood")));
+  w.floor(-4.2, 4.2, "wood", { back: -4.05 }); // runs on to the camera; opens by itself when the camera goes underground
   const house = w.group([0, 0, 0]);
   w.box([8.6, 3.3, 0.2], [0, 0, -4.1], "plaster", house);
   w.box([0.2, 3.3, 6.2], [-4.2, 0, -1.0], "plaster", house);
@@ -21,7 +21,7 @@ export default function world(w) {
   const bed = w.prop("bed", [-2.3, 0.06, -1.9]);
   const mattress = bed.part.mattress; // hinged at the headboard
   const stash = w.cash(40, [-2.15, 0.49, -1.9], { cols: 4, rows: 5 });
-  const you = w.person({ at: [-0.2, 0.06, -1.1], face: "left", mood: "happy" });
+  const you = w.person({ at: [-0.2, 0.06, -1.1], face: "left", who: "you", mood: "laugh" });
   w.act(you, 0, at(1, "mattress"), "push");
   w.turn(mattress, 0, 0, [0, 0, 34]); // frame one: already lifted, the money in plain sight
   w.turn(mattress, at(1, "under"), at(1, "mattress"), [0, 0, -28]);
@@ -44,7 +44,7 @@ export default function world(w) {
   w.cam(at(1, "call"), [bed, you], { yaw: 10, pitch: 20, fill: 1.0 });
 
   // ---- 2: the burglar ----
-  const thief = w.person({ at: [7.5, 0.06, -0.2], color: "#3a3a3a", mood: "smug" });
+  const thief = w.person({ at: [7.5, 0.06, -0.2], who: "villain", mood: "happy" });
   w.walk(you, at(2, "But"), at(2, "place"), [-3.5, 0.06, -0.4], { run: true });
   w.act(you, at(2, "place") + 3, at(3, "steel"), "shock");
   w.mood(you, at(2, "FIRST"), "shock");
@@ -84,8 +84,8 @@ export default function world(w) {
   w.cam(start(3), safe, { yaw: -22, pitch: 20, fill: 0.78, dur: 18 });
 
   // ---- 4: they take the whole safe ----
-  const twoA = w.person({ at: [7.2, 0.06, -0.9], color: "#3a3a3a", mood: "smug" });
-  const twoB = w.person({ at: [8.2, 0.06, -0.9], color: "#3a3a3a", mood: "smug" });
+  const twoA = w.person({ at: [7.2, 0.06, -0.9], who: "villain", mood: "happy" });
+  const twoB = w.person({ at: [8.2, 0.06, -0.9], mood: "happy" });
   w.walk(twoA, at(4, "But") - 10, at(4, "men") - 5, [SX + 0.2, 0.06, 0.2], { run: true }); // round the front of the safe, not through it
   w.walk(twoA, at(4, "men") - 5, at(4, "carry") - 1, [SX - 1.15, 0.06, SZ + 0.5], { run: true });
   w.walk(twoB, at(4, "But") - 4, at(4, "carry") - 6, [SX + 1.15, 0.06, SZ + 0.5], { run: true });
@@ -122,7 +122,7 @@ export default function world(w) {
 
   // ---- 6: the drill ----
   const HOLE = [SX - 0.67, 0.95, SZ + 0.1];
-  const driller = w.person({ at: [-2.6, 0.06, SZ + 0.25], face: "right", color: "#3a3a3a", mood: "smug" });
+  const driller = w.person({ at: [-2.6, 0.06, SZ + 0.25], face: "right", who: "villain", mood: "happy" });
   w.show(driller, at(6, "they") - 8);
   w.walk(driller, at(6, "they") - 8, at(6, "with"), [SX - 1.75, 0.06, SZ + 0.25], { run: true });
   w.face(driller, at(6, "with"), "right");
@@ -177,7 +177,7 @@ export default function world(w) {
 
   // ---- 8: the tunnel ----
   const tip = w.tunnel([[-8, 0.4], [-6.4, -2.6], [SX - 0.5, -2.8], [SX, -0.1]], 0.95, at(8, "But"), at(8, "floor"));
-  const mole = w.person({ at: [-8, -1, 1.7], face: "right", color: "#3a3a3a", hat: "hardhat", mood: "smug" });
+  const mole = w.person({ at: [-8, -1, 1.7], face: "right", who: "villain", hat: "hardhat", mood: "happy" });
   w.show(mole, at(8, "But") + 6);
   w.lamp([0.36, 1.5, 0.1], { power: 1.5, r: 0.06, parent: mole }); // the lamp on his helmet
   w.prop("lantern", [-0.35, 0.02, 0.6], { parent: mole, power: 1.3 }); // in front of him, or his dark clothes vanish underground
@@ -246,8 +246,8 @@ export default function world(w) {
   };
   lockAt(-0.62, at(11, "TWO"));
   lockAt(0.62, at(11, "locks"));
-  const owner = w.person({ at: [SX - 1.95, DEEP, 1.2], face: "right", mood: "happy" });
-  const friend = w.person({ at: [SX + 1.95, DEEP, 1.2], face: "left", color: "#b9b9b9", mood: "smug", outfit: "suit" });
+  const owner = w.person({ at: [SX - 1.95, DEEP, 1.2], face: "right", who: "you", mood: "happy" });
+  const friend = w.person({ at: [SX + 1.95, DEEP, 1.2], face: "left", mood: "smile", outfit: "suit" });
   w.drop(owner, at(11, "and"), { from: 3, sound: "step", heavy: 0.2 });
   w.drop(friend, at(11, "second"), { from: 3, sound: "step", heavy: 0.2 });
   const [k1, k2] = [0, 1].map(() => w.prop("key", [0, 0, 0], { scale: 0.6 }));
@@ -266,7 +266,7 @@ export default function world(w) {
   w.hide(mattress, start(12) + 4);
   w.hide(you, start(12) + 4);
   const line = ["straw", undefined, "tophat", undefined, "captain"].map((hat, i) => {
-    const p = w.person({ at: [15 + i * 1.25, 0, 0.1], color: ["#dcdcdc", "#9c9c9c", "#c4c4c4", "#ececec", "#a8a8a8"][i], hat, mood: "happy" });
+    const p = w.person({ at: [15 + i * 1.25, 0, 0.1], hat, mood: "happy" });
     w.walk(p, start(12) - 10, at(12, "THEIR") + i * 3, [5.5 + i * 1.25, 0, 0.1]);
     const m = w.cash(4, [0, 0, 0], { cols: 1, rows: 1 });
     w.hold(p, m, 0, at(13, "charge") + i * 4);
@@ -283,9 +283,9 @@ export default function world(w) {
   w.neon("PAY HERE", 0.38, [0, 0.57, 0.38], "gold", counter);
   for (const x of [-1.3, 1.75]) w.prop("table_lamp", [x, 1.117, 0.05], { parent: counter }); // clear of the guard
   w.drop(counter, at(13, "counter"), { sound: "brick_thud", vol: 0.8, heavy: 1.4 });
-  const teller = w.person({ at: [0.9, 0.45, -1.3], face: "camera", mood: "happy" });
+  const teller = w.person({ at: [0.9, 0.45, -1.3], face: "camera", who: "you", mood: "happy" });
   w.drop(teller, at(13, "counter") + 8, { from: 3, sound: null, heavy: 0 });
-  const guard = w.person({ at: [5.6, 0.06, 0.3], color: "#2c4f9e", hat: "police", mood: "smug" });
+  const guard = w.person({ at: [5.6, 0.06, 0.3], color: "#2c4f9e", hat: "police", mood: "neutral" });
   w.show(guard, at(13, "you"));
   w.walk(guard, at(13, "you"), at(13, "guard") + 6, [-1.0, 0.06, 0.95], { run: true });
   w.face(guard, at(13, "guard") + 6, "camera");

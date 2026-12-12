@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { STAND, VICTORY, hooded, mix, run, walk, type Pose } from "./components/Mono.tsx";
-import type { Hat, Mood, Outfit } from "./components/Figure3D.tsx";
+import { ACTS, YAW, makeCast, type Who } from "./cast.ts";
 import type { DrawnSound } from "./drawn.tsx";
 import { makeProps } from "./props3d.ts";
 import { SURFACES, moneyMats, print, surface } from "./surfaces.ts";
@@ -18,10 +17,8 @@ type SceneIn = { start?: number; end?: number };
 type WordIn = { word: string; start: number; scene: number };
 type Target = THREE.Object3D | V3 | (THREE.Object3D | V3)[];
 export type CamOpts = { yaw?: number; pitch?: number; fill?: number; dur?: number; cut?: boolean; follow?: boolean; size?: number };
-type Shot = Required<Omit<CamOpts, "size">> & { f: number; target: Target; size: number; box?: THREE.Box3; drift: number };
+type Shot = Required<Omit<CamOpts, "size">> & { f: number; target: Target; size: number; box?: THREE.Box3; low?: boolean; drift: number };
 type View = { c: THREE.Vector3; yaw: number; pitch: number; dist: number };
-type Act = { f0: number; f1: number; pose: (f: number) => Pose; moving?: boolean };
-type Look = { color?: string; hat?: Hat; outfit?: Outfit; accent?: string; mood?: Mood; pants?: string; shoes?: string };
 
 const D = Math.PI / 180;
 const clamp01 = (k: number) => Math.max(0, Math.min(1, k));
@@ -30,7 +27,6 @@ const smooth = (k: number) => k * k * k * (k * (k * 6 - 15) + 10);
 const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
 // The same "random" numbers every render.
 const rand = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-const PERSON = 1.7 / 480; // hooded() is ~480 units tall
 export const FOV = 32;
 const TAN = Math.tan((FOV / 2) * D);
 
@@ -524,73 +520,20 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
   const tools = { THREE, box, cyl, ball, ring, group, text, lathe, extrude, tube, poly, lump, cloth, drape, lamp, neon, mat, shade, glow: glowMat };
   const prop = makeProps(tools);
 
-  // ---- people: the channel's hooded figure, ~1.7 m ----
-  const YAW: Record<string, number> = { right: -0.5, left: Math.PI + 0.5, camera: -Math.PI / 2, away: Math.PI / 2 };
-  const POSES: Record<string, (f: number) => Pose> = {
-    stand: (f) => ({ ...STAND, t: 1.5 * Math.sin(f * 0.07), rs: 8 + 3 * Math.sin(f * 0.07) }),
-    carry: () => ({ ...STAND, t: -4, rs: 48, re: 92, ls: 42, le: 88 }),
-    hold: () => ({ ...STAND, rs: 62, re: 100 }),
-    push: (f) => ({ ...STAND, t: 20, rs: 70, re: 86, ls: 64, le: 82, lh: -24, lk: -34, rh: 16 + 3 * Math.sin(f * 0.5), rk: 2 }),
-    work: (f) => { const s = Math.sin(f * 0.7); return { ...STAND, t: 12, rs: 78 + 26 * s, re: 108 + 34 * s, ls: 40, le: 74 }; },
-    drill: (f) => ({ ...STAND, t: 12 + Math.sin(f * 2.1), rs: 62, re: 88 + 2 * Math.sin(f * 2.4), ls: 56, le: 84, lh: -18, lk: -26, rh: 14, rk: 4 }),
-    cheer: (f) => ({ ...VICTORY, t: -4 + 3 * Math.sin(f * 0.4) }),
-    shock: (f) => ({ ...STAND, t: -10, ls: 120, le: 170 + 4 * Math.sin(f * 0.9), rs: 128, re: 176 + 4 * Math.sin(f * 0.9) }),
-    point: () => ({ ...STAND, rs: 88, re: 90 }),
-    give: () => ({ ...STAND, t: 6, rs: 74, re: 86 }),
-  };
-  type Person = THREE.Group & { userData: { acts: Act[]; look: Look; moods: { f: number; mood?: Mood }[] } };
-  const person = (look: Look & { at: V3; face?: "left" | "right" | "camera" | "away" }, parent?: THREE.Object3D) => {
-    const g = group(look.at, parent) as Person;
-    g.rotation.y = YAW[look.face ?? "camera"];
-    const { at: _a, face: _f, mood, ...rest } = look;
-    Object.assign(g.userData, { acts: [], look: rest, moods: [{ f: -1, mood }] });
-    const cache = new Map<string, THREE.Object3D>(); // one body per pose it ever takes, shown one at a time
-    let now: THREE.Object3D | undefined;
-    track(g);
-    late.push((f) => {
-      if (now) now.visible = false;
-      if (!g.visible) return;
-      const { acts, moods } = g.userData;
-      const idle = POSES.stand;
-      const i = acts.findLastIndex((a) => f >= a.f0 && f < a.f1);
-      let pose = i >= 0 ? acts[i].pose(f) : idle(f);
-      const since = i >= 0 ? f - acts[i].f0 : f - Math.max(-99, ...acts.filter((a) => a.f1 <= f).map((a) => a.f1));
-      if (since < 5) { // ease out of whatever it was doing
-        const t = f - since - 1;
-        const prev = acts.findLast((a, k) => k !== i && t >= a.f0 && t < a.f1);
-        pose = mix(prev ? prev.pose(t) : idle(t), pose, (since + 1) / 6);
-      }
-      const m = moods.findLast((x) => f >= x.f)?.mood;
-      const q = Object.fromEntries(Object.entries(pose).map(([k, v]) => [k, Math.round(v / 3) * 3])) as Pose; // 3° steps: the same bodies come round again
-      const key = JSON.stringify(q) + m;
-      now = cache.get(key);
-      if (!now) {
-        now = hooded({ pose: q, mood: m, color: "#ececec", ...g.userData.look });
-        now.scale.setScalar(PERSON);
-        now.traverse((o) => void (o instanceof THREE.Mesh && (o.castShadow = o.receiveShadow = true)));
-        g.add(now);
-        cache.set(key, now);
-        if (cache.size > 90) { // shortcut: the oldest pose goes; a person in constant slow motion rebuilds bodies instead of keeping them
-          const [k, old] = cache.entries().next().value!;
-          g.remove(old);
-          old.traverse((o) => void (o instanceof THREE.Mesh && o.geometry.dispose()));
-          cache.delete(k);
-        }
-      }
-      now.visible = true;
-    });
-    return g;
-  };
-  const isPerson = (o: THREE.Object3D): o is Person => Array.isArray(o.userData.acts);
+  // ---- people: drawn figures, ~1.65 m (remotion/cast.ts) ----
+  const cast = makeCast({ group, track, late });
+  const { isPerson } = cast;
+  const person = (who: Who & { at: V3; face?: "left" | "right" | "camera" | "away" }, parent?: THREE.Object3D) => cast.person(who, parent);
   const act = (p: THREE.Object3D, f0: number, f1: number, pose: string) => {
     if (!isPerson(p)) throw new Error("w.act needs a w.person");
-    if (!POSES[pose]) throw new Error(`no pose "${pose}"; there are ${Object.keys(POSES).join(", ")}`);
+    const name = ACTS.find((x) => x === pose);
+    if (!name) throw new Error(`no pose "${pose}"; there are ${ACTS.join(", ")}`);
     marks.push(num(f0, "act"));
-    p.userData.acts.push({ f0, f1, pose: POSES[pose] });
+    p.userData.acts.push({ f0, f1, pose: name });
   };
-  const mood = (p: THREE.Object3D, f: number, m?: Mood) => {
+  const mood = (p: THREE.Object3D, f: number, m?: string) => {
     if (!isPerson(p)) throw new Error("w.mood needs a w.person");
-    p.userData.moods.push({ f, mood: m });
+    p.userData.moods.push({ f, mood: cast.feel(m) });
     p.userData.moods.sort((a, b) => a.f - b.f);
   };
   const face = (p: THREE.Object3D, f: number, way: "left" | "right" | "camera" | "away") => fx(p, f, (x) => { if (x >= f) p.rotation.y += shortest(YAW[way] - p.rotation.y) * smooth(span(x, f, f + 7)); });
@@ -611,15 +554,8 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
       const yaw = Math.abs(d.x) > Math.abs(d.z) ? YAW[d.x > 0 ? "right" : "left"] : YAW[d.z > 0 ? "camera" : "away"];
       if (len > 0.01) p.rotation.y += shortest(yaw - p.rotation.y) * smooth(span(f, f0, f0 + 5));
     });
-    const stride = fast ? 0.42 : 0.24; // metres a leg covers per radian of the cycle
-    p.userData.acts.push({
-      f0, f1, moving: true,
-      pose: (f) => {
-        const ph = (span(f, f0, f1) * len) / stride;
-        const base = fast ? run(ph) : walk(ph, 1);
-        return carry ? { ...base, rs: 48, re: 92, ls: 42, le: 88 } : base;
-      },
-    });
+    const stride = fast ? 0.3 : 0.2; // metres a leg covers per radian of the cycle
+    p.userData.acts.push({ f0, f1, pose: carry ? "carry" : "stand", run: fast, step: (f) => (span(f, f0, f1) * len) / stride });
     const gap = fast ? 8 : 13;
     for (let f = f0 + 4; f < f1; f += gap) sounds.push({ id: "step", f, vol: 0.22 });
   };
@@ -692,7 +628,7 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
   const bounds = (o: THREE.Object3D) => {
     const b = new THREE.Box3();
     o.updateWorldMatrix(true, true);
-    o.traverseVisible((m) => { // a person keeps every body it ever took, all but one hidden
+    o.traverseVisible((m) => {
       if (m instanceof THREE.Mesh && !m.userData.noRay) b.union(new THREE.Box3().setFromObject(m));
     });
     return b;
@@ -801,11 +737,20 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
     });
     return o;
   };
-  // In a person's hands: in front of the chest, arms out.
+  // In a person's hands, wherever those are.
   const hold = (p: THREE.Object3D, o: THREE.Object3D, f0: number, f1 = Infinity) => {
     if (!isPerson(p)) throw new Error("w.hold needs a w.person");
-    p.userData.acts.unshift({ f0, f1, pose: POSES.hold }); // under whatever else it does meanwhile
-    return ride(o, p, f0, f1, [0.5, 0.82, 0.16]);
+    p.userData.acts.unshift({ f0, f1, pose: "hold" }); // under whatever else it does meanwhile
+    ride(o, p.userData.grip, f0, f1);
+    const inHand = late.at(-1)!;
+    late.push((f) => void (f >= f0 && f < f1 && !p.visible && (o.visible = false)));
+    held.push(inHand);
+    return o;
+  };
+  const held: ((f: number) => void)[] = []; // run again once their hands have turned to the camera
+  const aim = (c: THREE.PerspectiveCamera, f: number, pxHigh: number) => {
+    cast.aim(c, f, pxHigh);
+    for (const h of held) h(f);
   };
   // A bright outline round the piece being talked about.
   const glow = (o: THREE.Object3D, f0: number, f1: number) => {
@@ -816,7 +761,7 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
       fragmentShader: "void main(){ gl_FragColor = vec4(vec3(1.2), 1.0); }",
     });
     const hulls: THREE.Mesh[] = [];
-    o.traverse((c) => { if (c instanceof THREE.Mesh && !c.userData.noRay) hulls.push(c); });
+    o.traverse((c) => { if (c instanceof THREE.Mesh && !c.userData.noRay && c.material.visible !== false) hulls.push(c); });
     const made = hulls.map((c) => {
       const h = new THREE.Mesh(c.geometry, m);
       h.userData.noRay = h.userData.hull = true;
@@ -891,6 +836,29 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
     }
     return false;
   };
+  // In front of the cut the ground and the floors run on past the camera, so a picture above the ground never shows soil
+  // (user, 2026-12-11). When a camera goes below the ground this front part slides away and shows the cut (opened).
+  const fronts: THREE.Mesh[] = [];
+  const FRONT = 60;
+  const runOn = (x0: number, x1: number, y: number, m: THREE.Material, parent?: THREE.Object3D) => {
+    const o = new THREE.Mesh(metreUV(new THREE.PlaneGeometry(x1 - x0, FRONT).rotateX(-Math.PI / 2).translate(0, 0, cutZ.value + FRONT / 2)), m); // seen from above only
+    o.position.set((x0 + x1) / 2, y, 0);
+    o.receiveShadow = true;
+    o.name = "the closed ground";
+    fronts.push(add(o, parent));
+    return o;
+  };
+  // A room's or a place's floor, from its back wall all the way to the camera.
+  const floor = (x0: number, x1: number, m: MatName = "wood", { back = -5, y = 0.06 }: { back?: number; y?: number } = {}) => {
+    const g = group();
+    const [top, deep] = [holey(mat(m)), cutZ.value - back];
+    const o = add(new THREE.Mesh(metreUV(new THREE.BoxGeometry(x1 - x0, y, deep)), top), g);
+    o.position.set((x0 + x1) / 2, y / 2, cutZ.value - deep / 2);
+    o.receiveShadow = true;
+    o.userData.earth = true;
+    runOn(x0, x1, y, mat(m), g);
+    return g;
+  };
   const ground = ({ cut = 1.2, soil = 4, top = "asphalt" as MatName }: { cut?: number; soil?: number; top?: MatName } = {}) => {
     cutZ.value = cut;
     const slab = (y0: number, y1: number, m: THREE.Material) => {
@@ -901,6 +869,7 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
       add(o);
     };
     slab(-0.22, 0, holey(mat(top)));
+    runOn(-80, 80, 0, mat(top));
     slab(-soil, -0.22, holey(mat("dirt")));
     slab(-40, -soil, holey(mat("rock")));
     // stones showing in the cut, bigger and lighter in the rock, so going down reads as going deeper
@@ -1008,6 +977,15 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
     const secs = Math.max(0, f - s.f) / FPS;
     return { c, yaw: s.yaw + s.drift * Math.min(7, secs * 1.6), pitch: s.pitch, dist: dist * (1 - Math.min(0.1, secs * 0.016)) };
   };
+  // Does a shot look below the ground?
+  const dips = (t: Target) => ((Array.isArray(t) && !(typeof t[0] === "number") ? t : [t]) as (THREE.Object3D | V3)[]).some((x) => (Array.isArray(x) ? x[1] < -0.3 : bounds(x).min.y < -0.4));
+  // How far the front of the ground has slid away: 0 closed, 1 gone.
+  const opened = (f: number) => {
+    const i = Math.max(0, shots.findLastIndex((s) => f >= s.f));
+    const [s, was] = [shots[i], shots[i - 1]];
+    const to = s?.low ? 1 : 0;
+    return !was || s.cut ? to : (was.low ? 1 : 0) + (to - (was.low ? 1 : 0)) * smooth(span(f, s.f, s.f + Math.min(s.dur, 18)));
+  };
   const viewAt = (i: number, f: number): View => {
     const s = shots[i];
     const own = ownView(s, f);
@@ -1035,6 +1013,9 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
     for (const [o, b] of animated) (o.position.copy(b.p), o.rotation.copy(b.r), o.scale.copy(b.s), (o.visible = true));
     for (const e of effects) e(f);
     for (const e of late) e(f);
+    const open = fronts.length ? opened(f) : 0;
+    for (const o of fronts) (o.position.z = open * FRONT, o.visible = open < 1);
+    if (fronts.length && !open) (caps.r.fill(0), pits.xy.forEach((q) => q.setY(q.x))); // closed: no holes in the floor either
   };
   // Each still camera's frame is fitted to its target as it stands once the camera has arrived.
   const ready = () => {
@@ -1042,8 +1023,10 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
     if (shots[0].f > 0) shots[0].f = 0;
     findLits();
     shots.forEach((s, i) => {
-      if (s.follow) return;
-      pose(Math.min(s.f + (s.cut ? 0 : s.dur), (shots[i + 1]?.f ?? total) - 1));
+      const last = (shots[i + 1]?.f ?? total) - 1;
+      pose(Math.min(s.f + (s.cut ? 0 : s.dur), last));
+      s.low = dips(s.target);
+      if (s.follow) return void (s.low ||= (pose(last), dips(s.target)));
       s.box = boxOf(s.target, s.size);
     });
   };
@@ -1061,9 +1044,9 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
       root.updateMatrixWorld(true);
       const b = boxOf(s.target, s.size);
       const list = (Array.isArray(s.target) && !(typeof s.target[0] === "number") ? s.target : [s.target]) as (THREE.Object3D | V3)[];
-      // A wide, low subject leaves the rest of a tall picture to bare soil.
+      // A wide, low subject leaves the rest of a tall picture to bare ground.
       const tall = ((b.max.y - b.min.y) * Math.cos(s.pitch * D) + (b.max.z - b.min.z) * Math.sin(s.pitch * D)) / (2 * view.dist * TAN);
-      if (tall < 0.25 && b.max.x - b.min.x > 8) out.push(`scene ${sceneAt(f)} (frame ${f}): the shot is ${Math.round(b.max.x - b.min.x)} m wide but what it shows is only ${Math.round(tall * 100)}% of the picture's height, the rest is soil; go in on the part the line is about (3–6 m wide)`);
+      if (tall < 0.28 && b.max.x - b.min.x > 7) out.push(`scene ${sceneAt(f)} (frame ${f}): the shot is ${Math.round(b.max.x - b.min.x)} m wide but what it shows is only ${Math.round(tall * 100)}% of the picture's height, the rest is bare ground; go in on the part the line is about (3–6 m wide)`);
       const near = b.clone().expandByScalar(0.6); // something mounted on it (a door on its wall) is no obstruction
       const mine = new Set<THREE.Object3D>();
       for (const t of list) if (!Array.isArray(t)) t.traverse((o) => void mine.add(o));
@@ -1100,10 +1083,10 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
 
   const api = {
     THREE, total, at, start, end, mat, glowMat, lamp, neon, prop, box, cyl, ball, ring, lathe, extrude, tube, poly, lump, cloth, drape, group, text, bundle, cash, coin, goldBars, person, act, mood, face,
-    walk: go, hold, ride, drop, pop, grow, move, turn, shake, hide, show, fade, glow, arrow, dust, debris, sparks, sound, bed, ground, tunnel, pit, holey, cam,
+    walk: go, hold, ride, drop, pop, grow, move, turn, shake, hide, show, fade, glow, arrow, dust, debris, sparks, sound, bed, cast: cast.looks, ground, floor, tunnel, pit, holey, cam,
   };
   const repaint = () => painted.forEach((p) => p());
-  return { api, root, total, pose, placeCam, light, ready, check, soundsByScene, repaint, kit: { add, track, effects, late, marks, sounds, painted, num, start } };
+  return { api, root, total, pose, placeCam, aim, light, ready, check, soundsByScene, repaint, kit: { add, runOn, track, effects, late, marks, sounds, painted, num, start } };
 }
 export type World = ReturnType<typeof makeWorld>;
 export type W = World["api"];

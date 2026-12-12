@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { renderFrames, selectComposition } from "@remotion/renderer";
 import { z } from "zod";
 import { PLACES, THINGS } from "../../remotion/drama.ts";
+import { FEELINGS } from "../../remotion/faces.ts";
 import { AGES, HAIRS, HATS, MOODS, POSES, SKINS, TOPS } from "../../remotion/people2d.ts";
 import { PROPS } from "../../remotion/props3d.ts";
 import { SURFACES } from "../../remotion/surfaces.ts";
@@ -11,6 +12,7 @@ import { TIMES, TOON } from "../../remotion/toon.ts";
 import type { ExplainerProps } from "../../remotion/Explainer.tsx";
 import { OPUS, runClaude } from "../claude.ts";
 import type { Job } from "../office.ts";
+import { looksOf, type Looks } from "../howto-looks.ts";
 import { ROOT, dir, type Layout } from "../project.ts";
 import { playable, soundList } from "../sounds.ts";
 import { fill } from "./claude-bots.ts";
@@ -56,6 +58,14 @@ export function checkWorld(code: string, style: Style = "howto"): string[] {
   }
   return out;
 }
+
+// Who this video's people are, written into its world so every picture of them is the same.
+export const withLooks = (code: string, looks?: Looks) => (looks ? code.replace(/export default function world\(w\)\s*\{/, (m) => `${m}\n  w.cast(${JSON.stringify({ you: looks.you.look, villain: looks.villain.look })}); /* set by the app: keep */`) : code);
+// The dollar eyes opened three videos in a row and came back up to a dozen times in one (2026-12-11).
+export const greedyIssue = (code: string) => {
+  const n = code.match(/"greedy"/g)?.length ?? 0;
+  return n > 1 ? `the greedy face (dollar eyes) is used ${n} times; once in the whole video at most, so give the others a different strong feeling` : "";
+};
 
 // Each old text is replaced once; anything that isn't there exactly once is reported, not guessed at.
 export function applyEdits(code: string, edits: { old: string; new: string }[]): { code: string; missed: string[] } {
@@ -117,7 +127,7 @@ export const stepsOf = (v: VoicedScenes) =>
 const named = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `- "${k}": ${v}`).join("\n");
 const kit = (style: Style): Record<string, string> =>
   style === "howto"
-    ? { props: named(PROPS), surfaces: SURFACES.join(", ") }
+    ? { props: named(PROPS), surfaces: SURFACES.join(", "), moods: Object.entries(FEELINGS).map(([k, v]) => `${k} (${v})`).join(", "), people: `age (${Object.keys(AGES).join(", ")}), skin (${Object.keys(SKINS).join(", ")}), hair (${HAIRS.join(", ")}), top (${TOPS.join(", ")})` }
     : {
         props: named(THINGS), more: Object.keys(PROPS).join(", "), surfaces: Object.keys(TOON).join(", "), places: named(PLACES),
         times: named(Object.fromEntries(Object.entries(TIMES).map(([k, t]) => [k, t.about]))),
@@ -125,21 +135,23 @@ const kit = (style: Style): Record<string, string> =>
         moods: MOODS.join(", "), poses: POSES.join(", "),
       };
 
-const worldSchema = (style: Style) => z.object({ code: z.string().min(400) }).superRefine((x, ctx) => checkWorld(x.code, style).forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message })));
+const worldSchema = (style: Style) => z.object({ code: z.string().min(400) }).superRefine((x, ctx) => [...checkWorld(x.code, style), ...(style === "howto" ? [greedyIssue(x.code)].filter(Boolean) : [])].forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message })));
 const Fix = z.object({ issues: z.array(z.string()), edits: z.array(z.object({ old: z.string().min(1), new: z.string() })) });
 const SLOW = 20 * 60_000; // a whole world is one long answer: no output for minutes is normal
 
 export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   const style = styleOf(state.layout);
   const v = readVoiced(state.id);
+  const looks = style === "howto" ? looksOf(state.id) : undefined;
+  const who: Record<string, string> = { you: looks?.you.say ?? "a man with side-parted hair and a white shirt", villain: looks?.villain.say ?? "a man with a dark blue jacket and a yellow scarf", opening: looks ? `${looks.opening.say}. "You" start ${looks.opening.mood}` : "as the first scene's picture says" };
   const steps = stepsOf(v);
   const asked = [note, existsSync(dir(state.id, "draw", "note.txt")) ? readFileSync(dir(state.id, "draw", "note.txt"), "utf8") : ""].filter(Boolean).join("\n");
   mkdirSync(dir(state.id, "draw"), { recursive: true });
   const fresh = !existsSync(worldPath(state.id));
   if (fresh) {
     activity("building the world");
-    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, ...kit(style), sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
-    writeFileSync(worldPath(state.id), w.code);
+    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, ...who, ...kit(style), sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
+    writeFileSync(worldPath(state.id), withLooks(w.code, looks));
   }
   const serveUrl = await bundleFor(dir(state.id), activity);
   const fixed: string[] = [];
@@ -157,7 +169,7 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
         ? `It crashed, so there are no pictures yet: ${seen.crashed.join("; ").slice(0, 900)}`
         : `${seen.problems.length ? `Measured problems:\n${seen.problems.map((p) => `- ${p}`).join("\n")}\n\n` : ""}Look at every sheet with Read: ${seen.sheets.join(", ")}.`;
       const ask = asked && reviews < 2 ? `\n\nThe user asked for this, do it first:\n${asked}` : "";
-      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, ...kit(style), wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
+      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, ...who, ...kit(style), wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
       if (!fix.edits.length) break;
       const next = applyEdits(code, fix.edits);
       const bad = checkWorld(next.code, style);

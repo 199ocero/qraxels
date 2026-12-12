@@ -9,6 +9,8 @@ export const SKINS = { morena: "#a9673a", kayumanggi: "#b8763f", light: "#d19a64
 export const HAIRS = ["short", "tuft", "side", "curly", "bald", "bun", "bob", "long", "pony"] as const;
 export const TOPS = ["shirt", "polo", "uniform", "duster", "sando", "toga", "gown", "coat", "jacket", "dress"] as const;
 export const HATS = ["gradcap", "cap", "salakot", "veil"] as const;
+export const JOB_HATS = ["captain", "police", "hardhat", "chef", "straw", "crown", "tophat"] as const; // "how to build" people (remotion/cast.ts)
+export const OUTFITS = ["apron", "suit", "scarf"] as const; // theirs too, worn over the top
 export const AGES = { baby: 62, kid: 112, teen: 142, adult: 162, old: 154 } as const;
 export const MOODS = ["neutral", "smile", "happy", "laugh", "sad", "worried", "cry", "sob", "tired", "sick", "angry", "shock", "shy", "asleep"] as const;
 export const POSES = ["stand", "hold", "give", "point", "wave", "shoulder", "eat", "phone", "hug", "pray", "cover", "work", "hips", "down"] as const;
@@ -17,10 +19,12 @@ export type Base = (typeof BASES)[number];
 export type Mood = (typeof MOODS)[number];
 export type Look = {
   age?: keyof typeof AGES; skin?: keyof typeof SKINS; hair?: (typeof HAIRS)[number]; hairColor?: string; top?: (typeof TOPS)[number]; color?: string; bottom?: string;
-  glasses?: boolean; mustache?: boolean; hat?: (typeof HATS)[number]; bag?: string; towel?: boolean; shoes?: string;
+  glasses?: boolean; mustache?: boolean; hat?: (typeof HATS)[number] | (typeof JOB_HATS)[number]; outfit?: (typeof OUTFITS)[number]; bag?: string; towel?: boolean; shoes?: string;
 };
 // Everything that changes from frame to frame.
-export type State = { turn: number; away?: boolean; mood: Mood; pose: (typeof POSES)[number]; from?: (typeof POSES)[number]; k?: number; base?: Base; step?: number; beat?: number; talk?: number; blink?: boolean; tear?: number; look?: number };
+// arms: [back, front] hands as [x, y, bend], for people who reach past the poses (remotion/cast.ts); over: in front of the body.
+// face: a bigger one drawn instead of the mood's, with what flies round the head, how far it nods and its squash (remotion/faces.ts).
+export type State = { face?: { paint: (g: Ctx, skin: string) => void; around: (g: Ctx) => void; nod: number; squash: number }; turn: number; away?: boolean; mood: Mood; pose: (typeof POSES)[number]; from?: (typeof POSES)[number]; k?: number; base?: Base; step?: number; beat?: number; talk?: number; arms?: [number, number, number][]; over?: boolean; blink?: boolean; tear?: number; look?: number };
 
 // Where the parts are for that age.
 export function frameOf(look: Look) {
@@ -145,8 +149,9 @@ export function paintPerson(g: Ctx, look: Look, s: State) {
 
   // ---- behind the body ----
   const shoulder = neck - r * 0.26;
-  if (s.away) arm([w * 0.75, shoulder], front, 1);
-  arm([-w * 0.72, shoulder], back, -1);
+  const sticks = () => s.arms?.forEach(([x, y, bend], i) => { limb([(i ? 1 : -1) * w * 0.92, neck - r * 0.4], [x, y], bend, w * 0.33); hand([x, y]); }); // from the shoulders' outer edge
+  if (s.arms && !s.over) sticks();
+  if (!s.arms) { if (s.away) arm([w * 0.75, shoulder], front, 1); arm([-w * 0.72, shoulder], back, -1); }
   if (look.bag && !s.away) { curve(g, [[-w * 1.5, hip + 5], [-w * 1.62, neck - 8], [-w * 0.7, neck - 3], [-w * 0.2, hip + 4]], true); fill(g, look.bag); ink(g, X * 0.7); }
   if (look.hair === "long" || look.hair === "bob" || look.hat === "veil") {
     const low = look.hat === "veil" ? neck - r * 0.8 : look.hair === "long" ? neck - r * 0.42 : neck + r * 0.12;
@@ -194,6 +199,11 @@ export function paintPerson(g: Ctx, look: Look, s: State) {
       break;
     default: curve(g, [[c - w * 0.42, neck + 3], [c, neck - r * 0.14], [c + w * 0.42, neck + 3]]); fill(g, skin); ink(g, 1);
   }
+  if (look.outfit === "suit" && !s.away) {
+    curve(g, [[c - w * 0.5, neck + 4], [c, mid], [c + w * 0.5, neck + 4]]); fill(g, "#f6f2e8"); ink(g, 1);
+    g.beginPath(); g.moveTo(c - w * 0.12, neck); g.lineTo(c + w * 0.12, neck); g.lineTo(c + w * 0.16, mid + 5); g.lineTo(c, mid); g.lineTo(c - w * 0.16, mid + 5); g.closePath(); fill(g, "#b8322a"); ink(g, 0.8);
+  }
+  if (look.outfit === "apron" && !s.away) { curve(g, [[c - w * 0.5, neck - 6], [c - w * 0.82, mid - 2], [c - w * 0.86, 0], [c + w * 0.86, 0], [c + w * 0.82, mid - 2], [c + w * 0.5, neck - 6]], true); fill(g, "#f2ecdc"); ink(g, 1.4); }
   if (look.towel && !s.away) { curve(g, [[c - w * 0.95, neck + 4], [c - w * 0.9, mid - 3], [c - w * 0.38, mid - 4], [c - w * 0.3, neck + 4]], true); fill(g, "#f2ecdc"); ink(g, 1); g.beginPath(); g.moveTo(c - w * 0.9, mid + 2); g.lineTo(c - w * 0.36, mid + 1); ink(g, 1.2, "#c8472f"); }
   if (look.bag && !s.away) for (const x of [-0.72, 0.62]) { g.beginPath(); g.moveTo(c + w * x, neck + 3); g.lineTo(c + w * x * 1.1, hip + 6); ink(g, w * 0.2, look.bag); }
   const dim = g.createLinearGradient(-w, 0, w * 1.2, 0); // a soft shade down the back
@@ -207,16 +217,24 @@ export function paintPerson(g: Ctx, look: Look, s: State) {
 
   // ---- the head ----
   const hold = s.pose === "cover" || s.pose === "phone" || (s.pose === "eat" && front[1] > neck);
-  if (!hold && !s.away) arm([w * 0.78, shoulder], front, 1);
+  if (s.arms && s.over) sticks();
+  if (!s.arms && !hold && !s.away) arm([w * 0.78, shoulder], front, 1);
   g.save();
   const nod = { sad: -0.06, cry: -0.07, sob: -0.12, tired: -0.07, sick: -0.1, shy: -0.1, asleep: -0.16, laugh: 0.07, happy: 0.03 }[s.mood as string] ?? 0;
+  const tip = s.face ? s.face.nod : nod;
   g.translate(0, neck);
-  g.rotate(nod + (s.mood === "sob" ? Math.sin((s.beat ?? 0) * 3) * 0.02 : 0));
+  g.rotate(tip + (s.mood === "sob" ? Math.sin((s.beat ?? 0) * 3) * 0.02 : 0));
+  if (s.face) g.scale(2 - s.face.squash, s.face.squash); // as wide as it is pressed down
   g.translate(0, -neck);
   paintHead(g, look, s, skin, t, X);
+  s.face?.around(g);
   g.restore();
   if (s.pose === "phone" && !s.away && ease > 0.5) { g.save(); g.translate(front[0] + w * 0.1, front[1] + r * 0.12); g.rotate(0.12); g.beginPath(); g.roundRect(-w * 0.2, -w * 0.62, w * 0.4, w * 1.3, w * 0.1); fill(g, "#4a5663"); ink(g, X * 0.6); g.restore(); }
-  if (hold && !s.away) arm([w * 0.78, shoulder], front, 1);
+  if (look.outfit === "scarf") {
+    if (!s.away) { g.beginPath(); g.roundRect(w * 0.15 - w * 0.28, neck - 30, w * 0.56, 27, 3); fill(g, "#f2c521"); ink(g, X * 0.9); }
+    g.beginPath(); g.roundRect(-w * 1.08, neck - 11, w * 2.16, 11.5, 5.5); fill(g, "#f2c521"); ink(g, X * 0.9);
+  }
+  if (!s.arms && hold && !s.away) arm([w * 0.78, shoulder], front, 1);
   if (s.pose === "cover" && !s.away && ease > 0.6) (palm(back, -1), palm(front, 1));
   g.restore();
 }
@@ -237,34 +255,52 @@ function paintHead(g: Ctx, look: Look, s: State, skin: string, t: number, X: num
     g.save();
     curve(g, ring(), true);
     g.clip();
-    paintFace(g, look, s, t, skin);
+    if (s.face) s.face.paint(g, skin);
+    else paintFace(g, look, s, t, skin);
     g.restore();
   }
   paintHair(g, look.hair ?? "short", r, y0, t, hair, old, !!s.away, X);
   if (look.hat) paintHat(g, look.hat, r, y0, t, X);
 }
 
-function paintFace(g: Ctx, look: Look, s: State, t: number, skin: string) {
+// Where a face's two eyes are (their middle and width) and its lines: shared with remotion/faces.ts.
+function spotsOf(look: Look, t: number, glance = 0) {
   const { r, head: y0 } = frameOf(look);
-  const old = look.age === "old";
-  const cx = t * r * 0.3 + (s.look ?? 0) * r * 0.05; // the face slides round the head as it turns
+  const cx = t * r * 0.3 + glance * r * 0.05; // the face slides round the head as it turns
   const gap = r * 0.34 * (1 - t * 0.16);
-  const ey = y0 - r * 0.04;
-  const L = r * 0.058; // a face line
   const eyes: [number, number][] = [[cx - gap, 1 - t * 0.12], [cx + gap, 1 - t * 0.2]];
+  return { r, y0, cx, ey: y0 - r * 0.04, L: r * 0.058, eyes };
+}
+export function paintWrinkles(g: Ctx, look: Look, t: number, skin: string, glance = 0) { // lines of a long life
+  const { r, cx, ey, L, eyes } = spotsOf(look, t, glance);
+  const old = look.age === "old";
+  const crease = shade(skin, 0.62);
+  for (const [i, [x]] of eyes.entries()) {
+    const o = i ? 1 : -1;
+    curve(g, [[x - r * 0.15, ey - r * 0.2], [x, ey - r * 0.245], [x + r * 0.15, ey - r * 0.2]]); ink(g, L * 0.7, crease);
+    if (old) {
+      for (const a of [-0.1, 0.04, 0.17]) { g.beginPath(); g.moveTo(x + o * r * 0.24, ey + r * a * 0.8); g.lineTo(x + o * r * 0.35, ey + r * a * 1.5); ink(g, L * 0.6, crease); }
+      curve(g, [[cx + o * r * 0.22, ey - r * 0.26], [cx + o * r * 0.36, ey - r * 0.44], [cx + o * r * 0.34, ey - r * 0.64]]); ink(g, L * 0.75, crease);
+    }
+  }
+  if (old) for (const b of [0.44, 0.53]) { curve(g, [[cx - r * 0.26, ey + r * b], [cx, ey + r * (b + 0.03)], [cx + r * 0.26, ey + r * b]]); ink(g, L * 0.55, crease); }
+}
+export function paintGlasses(g: Ctx, look: Look, t: number, glance = 0) {
+  const { r, ey, L, eyes } = spotsOf(look, t, glance);
+  for (const [x] of eyes) { g.beginPath(); g.ellipse(x, ey, r * 0.25, r * 0.25, 0, 0, 7); fill(g, "rgba(255,255,255,.14)"); ink(g, L * 0.95); } g.beginPath(); g.moveTo(eyes[0][0] + r * 0.25, ey + 1); g.lineTo(eyes[1][0] - r * 0.25, ey + 1); ink(g, L); g.beginPath(); g.moveTo(eyes[0][0] - r * 0.25, ey); g.lineTo(-r, ey + r * 0.08); ink(g, L);
+}
+export function paintMustache(g: Ctx, look: Look, t: number, glance = 0) {
+  const { r, y0, cx: mx } = spotsOf(look, t, glance);
+  const my = y0 - r * 0.46;
+  curve(g, [[mx - r * 0.26, my + r * 0.07], [mx - r * 0.1, my + r * 0.18], [mx, my + r * 0.14], [mx + r * 0.1, my + r * 0.18], [mx + r * 0.26, my + r * 0.07], [mx, my + r * 0.1]], true); fill(g, look.age === "old" ? "#9a9692" : INK);
+}
+
+function paintFace(g: Ctx, look: Look, s: State, t: number, skin: string) {
+  const { r, y0, cx, ey, L, eyes } = spotsOf(look, t, s.look);
+  const old = look.age === "old";
   const m = s.mood;
   const crease = shade(skin, 0.62);
-  if (old || m === "tired" || m === "sick") { // lines of a long life
-    for (const [i, [x]] of eyes.entries()) {
-      const o = i ? 1 : -1;
-      curve(g, [[x - r * 0.15, ey - r * 0.2], [x, ey - r * 0.245], [x + r * 0.15, ey - r * 0.2]]); ink(g, L * 0.7, crease);
-      if (old) {
-        for (const a of [-0.1, 0.04, 0.17]) { g.beginPath(); g.moveTo(x + o * r * 0.24, ey + r * a * 0.8); g.lineTo(x + o * r * 0.35, ey + r * a * 1.5); ink(g, L * 0.6, crease); }
-        curve(g, [[cx + o * r * 0.22, ey - r * 0.26], [cx + o * r * 0.36, ey - r * 0.44], [cx + o * r * 0.34, ey - r * 0.64]]); ink(g, L * 0.75, crease);
-      }
-    }
-    if (old) for (const b of [0.44, 0.53]) { curve(g, [[cx - r * 0.26, ey + r * b], [cx, ey + r * (b + 0.03)], [cx + r * 0.26, ey + r * b]]); ink(g, L * 0.55, crease); }
-  }
+  if (old || m === "tired" || m === "sick") paintWrinkles(g, look, t, skin, s.look);
   const closed = s.blink || m === "asleep";
   const arcEye = (x: number, up: number) => { bow(g, [x - r * 0.14, ey - up * r * 0.05], [x, ey + up * r * 0.08], [x + r * 0.14, ey - up * r * 0.05]); ink(g, L * 1.5); };
   for (const [i, [x, k]] of eyes.entries()) {
@@ -299,7 +335,7 @@ function paintFace(g: Ctx, look: Look, s: State, t: number, skin: string) {
     ink(g, L * (old ? 1.4 : 1.65), old ? shade("#5a534e", 0.8) : INK);
     if ((m === "happy" || m === "laugh" || m === "smile") && !old) { g.beginPath(); g.ellipse(x + o * r * 0.17, ey - r * 0.28, r * 0.12, r * 0.07, 0, 0, 7); fill(g, "rgba(214,84,52,.2)"); }
   }
-  if (look.glasses) { for (const [x] of eyes) { g.beginPath(); g.ellipse(x, ey, r * 0.25, r * 0.25, 0, 0, 7); fill(g, "rgba(255,255,255,.14)"); ink(g, L * 0.95); } g.beginPath(); g.moveTo(eyes[0][0] + r * 0.25, ey + 1); g.lineTo(eyes[1][0] - r * 0.25, ey + 1); ink(g, L); g.beginPath(); g.moveTo(eyes[0][0] - r * 0.25, ey); g.lineTo(-r, ey + r * 0.08); ink(g, L); }
+  if (look.glasses) paintGlasses(g, look, t, s.look);
   // the mouth
   const my = y0 - r * 0.46, mx = cx;
   const open = s.talk ?? 0;
@@ -321,7 +357,7 @@ function paintFace(g: Ctx, look: Look, s: State, t: number, skin: string) {
     ink(g, L * 1.3);
     if (bend > 0.07) { bow(g, [mx - r * 0.09, my - r * 0.18], [mx, my - r * 0.145], [mx + r * 0.09, my - r * 0.18]); ink(g, L * 0.7, crease); }
   }
-  if (look.mustache) { curve(g, [[mx - r * 0.26, my + r * 0.07], [mx - r * 0.1, my + r * 0.18], [mx, my + r * 0.14], [mx + r * 0.1, my + r * 0.18], [mx + r * 0.26, my + r * 0.07], [mx, my + r * 0.1]], true); fill(g, old ? "#9a9692" : INK); }
+  if (look.mustache) paintMustache(g, look, t, s.look);
   // tears: one that rolls (cry), or two streams with drops running down (sob)
   const tear = s.tear ?? 0;
   if (m === "sob" || (m === "cry" && tear > 0)) for (const [i, [x]] of eyes.entries()) {
@@ -377,12 +413,24 @@ function paintHair(g: Ctx, style: NonNullable<Look["hair"]>, r: number, y0: numb
 function paintHat(g: Ctx, hat: NonNullable<Look["hat"]>, r: number, y0: number, t: number, X: number) {
   const at = (x: number, y: number): P => [x * r, y0 + y * r];
   const flat = (pts: P[], c: string) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.closePath(); fill(g, c); ink(g, X); };
+  const brim = (rx: number, ry: number, y: number, c: string) => { g.beginPath(); g.ellipse(0, y0 + y * r, rx * r, ry * r, 0, 0, 7); fill(g, c); ink(g, X); };
   if (hat === "gradcap") {
     flat([at(-0.86, 0.62), at(-0.84, 0.98), at(0.84, 0.98), at(0.86, 0.62), at(0.4, 0.72), at(-0.4, 0.72)], "#20253a");
     flat([at(-1.36, 1.06), at(0.05, 0.84), at(1.36, 1.1), at(0.05, 1.36)], "#2a3050");
     curve(g, [at(0.05, 1.1), at(0.7, 1.12), at(1.12, 1.04), at(1.16, 0.62)]); ink(g, r * 0.06, "#e8b23c");
     flat([at(1.08, 0.64), at(1.24, 0.64), at(1.27, 0.3), at(1.05, 0.3)], "#e8b23c");
   } else if (hat === "cap") { curve(g, [at(-1.04, 0.4), at(-0.8, 1.0), at(0, 1.24), at(0.8, 1.0), at(1.02, 0.42), at(0, 0.5)], true); fill(g, "#34568c"); ink(g, X); curve(g, [at(0.1 + t * 0.2, 0.5), at(0.9, 0.56), at(1.5, 0.36), at(0.9, 0.34)], true); fill(g, "#28436e"); ink(g, X); }
+  else if (hat === "straw") { curve(g, [at(-0.86, 0.6), at(-0.78, 1.18), at(0, 1.42), at(0.78, 1.18), at(0.86, 0.6)], true); fill(g, "#e3c57c"); ink(g, X); flat([at(-0.88, 0.62), at(-0.85, 0.86), at(0.85, 0.86), at(0.88, 0.62)], "#3a2a22"); brim(1.7, 0.2, 0.6, "#e9cf8c"); }
+  else if (hat === "tophat") { flat([at(-0.78, 0.66), at(-0.84, 2.05), at(0.84, 2.05), at(0.78, 0.66)], "#2a2a33"); flat([at(-0.79, 0.7), at(-0.8, 0.98), at(0.8, 0.98), at(0.79, 0.7)], "#b8322a"); brim(1.36, 0.16, 0.66, "#2a2a33"); }
+  else if (hat === "chef") { curve(g, [at(-0.8, 0.8), at(-1.14, 1.42), at(-0.62, 1.92), at(0, 1.8), at(0.62, 1.92), at(1.14, 1.42), at(0.8, 0.8)], true); fill(g, "#fbf8f0"); ink(g, X); flat([at(-0.88, 0.54), at(-0.84, 0.98), at(0.84, 0.98), at(0.88, 0.54)], "#f1ece0"); }
+  else if (hat === "hardhat") { curve(g, [at(-1.04, 0.5), at(-0.9, 1.1), at(0, 1.42), at(0.9, 1.1), at(1.04, 0.5)], true); fill(g, "#f2b61f"); ink(g, X); curve(g, [at(-0.16, 1.4), at(-0.2, 0.9), at(-0.2, 0.56)]); ink(g, r * 0.05, "#b98208"); curve(g, [at(0.16, 1.4), at(0.2, 0.9), at(0.2, 0.56)]); ink(g, r * 0.05, "#b98208"); brim(1.24, 0.13, 0.52, "#f2b61f"); }
+  else if (hat === "police" || hat === "captain") {
+    curve(g, [at(-0.96, 0.66), at(-1.3, 1.1), at(-0.7, 1.42), at(0.7, 1.42), at(1.3, 1.1), at(0.96, 0.66)], true); fill(g, hat === "police" ? "#24365f" : "#f4f1e8"); ink(g, X);
+    flat([at(-1.0, 0.52), at(-0.98, 0.8), at(0.98, 0.8), at(1.0, 0.52)], "#1d1d24");
+    g.beginPath(); g.arc(t * r * 0.3, y0 + r * 1.06, r * 0.17, 0, 7); fill(g, "#e8b23c"); ink(g, X * 0.7);
+    curve(g, [at(-0.5 + t * 0.4, 0.54), at(0.1 + t * 0.5, 0.36), at(0.75 + t * 0.6, 0.52)], true); fill(g, "#1d1d24"); ink(g, X * 0.8);
+  }
+  else if (hat === "crown") flat([at(-0.82, 0.62), at(-0.98, 1.5), at(-0.46, 1.08), at(0, 1.68), at(0.46, 1.08), at(0.98, 1.5), at(0.82, 0.62)], "#f0b92b");
   else if (hat === "salakot") { curve(g, [at(-1.55, 0.42), at(0, 1.62), at(1.55, 0.42), at(0, 0.56)], true); fill(g, "#cfa661"); ink(g, X); for (const k of [0.5, 0.8]) { curve(g, [at(-1.4 * k, 1.5 - 0.95 * k), at(0, 1.62 - 0.72 * k), at(1.4 * k, 1.5 - 0.95 * k)]); ink(g, r * 0.025, "#8a6a34"); } }
   else { curve(g, [at(-1.1, 0.2), at(-0.9, 0.98), at(0, 1.2), at(0.9, 0.98), at(1.1, 0.2), at(0.7, 0.66), at(0, 0.84), at(-0.7, 0.66)], true); fill(g, "#efe8d8"); ink(g, X); }
 }

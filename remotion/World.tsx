@@ -169,6 +169,7 @@ export function World({ js, scenes, words, drama = false, refrain, captions = tr
       if (probe && frame === 0) world.check(s.cam).forEach((x) => console.error(`WORLD_CHECK ${x}`));
       world.pose(frame);
       const { view } = world.placeCam(s.cam, frame);
+      world.aim(s.cam, frame, RH);
       world.light(frame, view);
       // light and shadows follow what the camera looks at, sized to it; the dark closes in behind it
       const reach = Math.min(26, Math.max(5, view.dist * 0.75));

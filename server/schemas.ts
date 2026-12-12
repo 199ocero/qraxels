@@ -67,7 +67,7 @@ export const ScriptShape = z.object({
   // section: where the beat sits in the speech's wave (prompts/script-mono.md). Optional here so older and
   // hand-edited scripts still load; the script job requires it.
   // chapter: long videos only, the title of the chapter this beat belongs to (consecutive beats share it).
-  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).or(z.enum(HOWTO_SECTIONS)).or(z.enum(DRAMA_SECTIONS)).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1), silence: z.number().min(0).max(6).optional() })).min(4).max(80), // silence: dramas only, seconds without a word after the beat
+  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).or(z.enum(HOWTO_SECTIONS)).or(z.enum(DRAMA_SECTIONS)).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1), place: z.string().min(1).max(40).optional(), silence: z.number().min(0).max(6).optional() })).min(4).max(80), // place: how-tos only, where it happens; silence: dramas only, seconds without a word after the beat
   flagged_claims: z.array(z.string()),
   // Story Shorts only: every named character's look (required there, see StoryScript).
   cast: z.array(CastMember).max(4).optional(),
