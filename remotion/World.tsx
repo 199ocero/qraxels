@@ -14,7 +14,8 @@ import { compile } from "./drawn.tsx";
 import { Headline } from "./MonoLayer.tsx";
 import { phrasesOf } from "./phrases.ts";
 import { FPS, H, W, dramaReady, font } from "./theme.ts";
-import { rainOn, toonStage } from "./toon.ts";
+import { SETTINGS, buildBackdrop, weatherOn } from "./settings.ts";
+import { LOOK, rainOn, toonStage } from "./toon.ts";
 import { FOV, makeWorld, type World as Built } from "./worldkit.ts";
 
 // "How to build" Shorts (layout "howto"): one dark three.js world for the whole video, built piece by piece
@@ -39,14 +40,15 @@ const GRADE = {
     }`,
 };
 
-type Args = { scenes: Scene[]; words: Word[]; drama?: boolean };
+type Args = { scenes: Scene[]; words: Word[]; drama?: boolean; clean?: boolean }; // clean: the barangay look (toon.ts LOOK)
 // The world's script, run once: its scene, its sounds, its cameras.
 type AnyWorld = Built & Partial<Pick<ReturnType<typeof makeDrama>, "aim" | "timeAt">>;
 const built = new Map<string, AnyWorld>();
-export function buildWorld(js: string, { scenes, words, drama }: Args): AnyWorld {
-  const key = `${!!drama}` + js + words.length + (scenes.at(-1)?.end ?? 0);
+export function buildWorld(js: string, { scenes, words, drama, clean }: Args): AnyWorld {
+  const key = `${!!drama}${!!clean}` + js + words.length + (scenes.at(-1)?.end ?? 0);
   let w = built.get(key);
   if (!w) {
+    LOOK.clean = !!clean;
     w = (drama ? makeDrama : makeWorld)({ scenes, words }) as AnyWorld;
     (compile(js) as unknown as (w: Built["api"]) => void)(w.api);
     w.ready();
@@ -91,7 +93,7 @@ function drawDrama(world: AnyWorld, frame: number, probe: boolean, out: CanvasRe
   if (t.rain) rainOn(out, frame, RW, RH);
 }
 
-type Stage = { world: Built; composer: EffectComposer; cam: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; rim: THREE.DirectionalLight; fog: THREE.Fog };
+type Stage = { world: Built; composer: EffectComposer; cam: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; rim: THREE.DirectionalLight; fog: THREE.Fog; far?: (cam: THREE.Camera) => void };
 let staged: Stage | undefined;
 function stageFor(world: Built): Stage {
   if (staged?.world === world) return staged;
@@ -104,21 +106,23 @@ function stageFor(world: Built): Stage {
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = THREE.PCFShadowMap;
   const { root } = world;
-  root.background = backdrop();
+  const where = world.where();
+  const set = where && SETTINGS[where];
+  const far = where ? buildBackdrop(root, where) : ((root.background = backdrop()), undefined);
   root.environment = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.04).texture;
   root.environmentIntensity = 0.24;
   root.traverse((o) => { // metal shows what is around it: without more to reflect it goes black in a dark place
     for (const m of o instanceof THREE.Mesh ? [o.material].flat() : []) if (m instanceof THREE.MeshStandardMaterial && m.metalness > 0.3) (m.envMap = root.environment, m.envMapIntensity = 0.7);
   });
-  const fog = (root.fog = new THREE.Fog("#1f1f1f", 20, 60));
-  const sun = new THREE.DirectionalLight("#fff1dc", 2.1); // one clear key light from the upper left: it gives every piece its shadow
+  const fog = (root.fog = new THREE.Fog(set ? set.haze : "#1f1f1f", 20, 60));
+  const sun = new THREE.DirectionalLight(set ? set.sun[0] : "#fff1dc", set ? set.sun[1] : 2.1); // one clear key light from the upper left: it gives every piece its shadow
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   sun.shadow.radius = 4;
-  const rim = new THREE.DirectionalLight("#b9d2ff", 0.9);
-  root.add(sun, sun.target, rim, rim.target, new THREE.HemisphereLight("#c9d8f0", "#3a322c", 0.28));
+  const rim = new THREE.DirectionalLight(set ? set.rim[0] : "#b9d2ff", set ? set.rim[1] : 0.9);
+  root.add(sun, sun.target, rim, rim.target, new THREE.HemisphereLight(...(set ? set.hemi : (["#c9d8f0", "#3a322c", 0.28] as const))));
   const cam = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 400);
   const composer = new EffectComposer(gl, new THREE.WebGLRenderTarget(RW, RH, { type: THREE.HalfFloatType, samples: FAST ? 0 : 4 }));
   composer.setSize(RW, RH);
@@ -142,20 +146,20 @@ function stageFor(world: Built): Stage {
   composer.addPass(new OutputPass());
   composer.addPass(new ShaderPass(GRADE));
   world.repaint();
-  return (staged = { world, composer, cam, sun, rim, fog });
+  return (staged = { world, composer, cam, sun, rim, fog, far });
 }
 
-export function World({ js, scenes, words, drama = false, refrain, captions = true, probe = false }: Args & { js: string; refrain?: string; captions?: boolean; probe?: boolean }) {
+export function World({ js, scenes, words, drama = false, clean = false, refrain, captions = true, probe = false }: Args & { js: string; refrain?: string; captions?: boolean; probe?: boolean }) {
   const frame = useCurrentFrame();
   const ref = useRef<HTMLCanvasElement>(null);
   const world = useMemo(() => {
     try {
-      return buildWorld(js, { scenes, words, drama });
+      return buildWorld(js, { scenes, words, drama, clean });
     } catch (e) {
       console.error(`WORLD_FAIL ${(e as Error).message}`); // the build step reads this and has it fixed (server/bots/howto.ts)
       return null;
     }
-  }, [js, scenes, words, drama]);
+  }, [js, scenes, words, drama, clean]);
   const [fonts, setFonts] = useState(false);
   const [handle] = useState(() => delayRender("loading the painted words' font"));
   useLayoutEffect(() => {
@@ -181,10 +185,15 @@ export function World({ js, scenes, words, drama = false, refrain, captions = tr
       s.sun.shadow.camera.updateProjectionMatrix();
       s.rim.target.position.copy(c);
       s.rim.position.copy(c).add(new THREE.Vector3(12, 14, -18));
-      s.fog.near = view.dist * 1.15;
-      s.fog.far = view.dist * 2.6 + 12;
+      // a setting's land stays in sight behind the sets; without one the dark closes in close behind the subject
+      s.fog.near = view.dist * (s.far ? 1.6 : 1.15);
+      s.fog.far = s.far ? view.dist * 3.5 + 30 : view.dist * 2.6 + 12;
+      s.far?.(s.cam);
       s.composer.render();
-      ref.current!.getContext("2d")!.drawImage(s.composer.renderer.domElement, 0, 0);
+      const out = ref.current!.getContext("2d")!;
+      out.drawImage(s.composer.renderer.domElement, 0, 0);
+      const where = world.where();
+      if (where) weatherOn(out, SETTINGS[where].weather, frame, RW, RH);
     } catch (e) {
       console.error(`WORLD_FAIL ${(e as Error).message}`);
       cancelRender(e);
@@ -198,16 +207,20 @@ export function World({ js, scenes, words, drama = false, refrain, captions = tr
   );
 }
 
-// A drama's captions: a few words at a time, rounded white letters with an ink edge high in the picture, the story's repeated line in yellow.
+// A drama's captions (2026-12-12, the "In this town" reel): one word at a time high in the picture, rounded white letters
+// with an ink edge, the callback's words in red.
 function Phrases({ words, refrain }: { words: Word[]; refrain?: string }) {
   const now = useCurrentFrame() / FPS;
-  const all = useMemo(() => phrasesOf(words, refrain), [words, refrain]);
-  const p = all.findLast((x) => now >= x.start - 0.05);
-  if (!p || now > p.end + 0.35) return null;
-  const k = interpolate(now - p.start, [-0.05, 0.08], [0.9, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const red = useMemo(() => phrasesOf(words, refrain).filter((p) => p.refrain), [words, refrain]);
+  const i = words.findLastIndex((w) => now >= w.start - 0.03);
+  const w = words[i];
+  const said = w && now < Math.min(words[i + 1]?.start ?? Infinity, w.end + 0.35) ? w.word.replace(/["“”.,!?;:…]/g, "") : "";
+  if (!said) return null;
+  const isRed = red.some((p) => w.start >= p.start - 0.01 && w.end <= p.end + 0.01);
+  const k = interpolate(now - w.start, [-0.03, 0.08], [0.8, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.back(2)) });
   return (
-    <div style={{ position: "absolute", left: 70, right: 70, top: H * 0.17, height: 200, display: "flex", alignItems: "flex-end", justifyContent: "center", textAlign: "center", font: `400 ${p.refrain ? 92 : 78}px/1.08 ${font.round}`, color: p.refrain ? "#ffd94a" : "#fff", WebkitTextStroke: "18px #1c1310", paintOrder: "stroke fill", textWrap: "balance", transform: `scale(${k})` }}>
-      <span>{p.text}</span>
+    <div style={{ position: "absolute", left: 60, right: 60, top: H * 0.17, height: 200, display: "flex", alignItems: "flex-end", justifyContent: "center", textAlign: "center", font: `400 ${Math.min(150, Math.floor(1850 / Math.max(1, said.length)))}px/1 ${font.round}`, color: isRed ? "#ff3b3b" : "#fff", WebkitTextStroke: "18px #1c1310", paintOrder: "stroke fill", transform: `scale(${k})` }}>
+      <span>{said}</span>
     </div>
   );
 }

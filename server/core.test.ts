@@ -36,7 +36,7 @@ test("schemas accept valid output and reject bad output", () => {
     estimated_seconds: 75,
   };
   assert.ok(Script.safeParse(script).success);
-  assert.ok(!Script.safeParse({ ...script, estimated_seconds: 20 }).success);
+  assert.ok(!Script.safeParse({ ...script, estimated_seconds: 5 }).success);
   // Shorts: 155–180 words (~49–57 s at ~3.15 words/s); longer or shorter is refused.
   const short = { ...script, estimated_seconds: 50, beats: Array(7).fill({ narration: Array(24).fill("word").join(" "), visual_idea: "y" }) };
   assert.ok(ShortScript.safeParse(short).success); // 168 words
@@ -1152,7 +1152,7 @@ test("how to build videos: the ground opens only under an underground camera, an
   assert.deepEqual(seen(100), [false, true]);
   assert.deepEqual(seen(200), [true, false]); // closed again
   const { looksAt } = await import("./howto-looks.ts");
-  for (let n = 0; n < 20; n++) for (const k of ["you", "villain", "opening"] as const) assert.notDeepEqual(looksAt(n)[k], looksAt(n + 1)[k]);
+  for (let n = 0; n < 20; n++) for (const k of ["you", "villain", "opening", "setting"] as const) assert.notDeepEqual(looksAt(n)[k], looksAt(n + 1)[k]);
   const { placeIssues } = await import("./bots/claude-bots.ts");
   const at = (...p: string[]) => placeIssues([...p, "all"].map((place) => ({ place })));
   assert.deepEqual(at("kitchen", "street", "Street", "bank", "shop", "home", "shop"), []);
@@ -1161,6 +1161,7 @@ test("how to build videos: the ground opens only under an underground camera, an
   assert.equal(greedyIssue('mood: "greedy"'), "");
   assert.match(greedyIssue('"greedy" "greedy"'), /2 times/);
   assert.match(withLooks("export default function world(w) {\n  w.ground({});\n}", looksAt(0)), /^export default function world\(w\) \{\n  w\.cast\(/);
+  assert.match(withLooks("export default function world(w) {\n  w.ground({});\n}", looksAt(0)), /\n  w\.setting\("desert"\);[^\n]*\n  w\.ground/);
 });
 
 test("how to build worlds: a glowing thing lights the place, and only while it is there", async () => {
@@ -1207,18 +1208,20 @@ test("how to build people: what they hold stays in their hands, and every frame 
   assert.throws(() => api.mood(man, 0, "bored"), /no mood "bored"/);
 });
 
-test("Pinoy dramas: the script's rules, the example world, the captions", async () => {
+test("Dramas: the script's rules, the example world, the captions", async () => {
   const { dramaIssues } = await import("./bots/claude-bots.ts");
   const { checkWorld } = await import("./bots/howto.ts");
   const { phrasesOf } = await import("../remotion/phrases.ts");
   const refrain = "I'm already full, son";
   const beat = (narration: string, silence?: number) => ({ narration, silence });
-  const good = [beat("For fifteen years, I laughed at my mother."), beat("I'm already full, son."), beat("I'm already full, son."), beat("I'm already full, son.", 4)];
+  const good = [beat("In this town, I laughed at my mother."), beat("I'm already full, son."), beat("I'm already full, son."), beat("I'm already full, son.", 4)];
   assert.deepEqual(dramaIssues({ beats: good, refrain }), []);
   assert.ok(dramaIssues({ beats: good }).some((x) => /give the refrain/.test(x)));
   assert.ok(dramaIssues({ beats: good.slice(0, 3), refrain }).some((x) => /said 2 times/.test(x)));
   assert.ok(dramaIssues({ beats: good.map((b) => beat(b.narration)), refrain }).some((x) => /silence/.test(x)));
-  assert.ok(dramaIssues({ beats: [beat("For fifteen years, I laughed at Nanay."), ...good.slice(1)], refrain }).some((x) => /found: nanay/.test(x)));
+  assert.ok(dramaIssues({ beats: [beat("In this town, I laughed at Nanay."), ...good.slice(1)], refrain }).some((x) => /found: nanay/.test(x)));
+  assert.ok(dramaIssues({ beats: [beat("For fifteen years, I laughed at my mother."), ...good.slice(1)], refrain }).some((x) => /In this town/.test(x)));
+  assert.ok(dramaIssues({ beats: [...good, beat("Then I went home."), beat("The end.")], refrain }).some((x) => /last two beats/.test(x)));
   // the example the world's writer learns from must itself pass; a made-up thing must not
   assert.deepEqual(checkWorld(readFileSync(join(P.ROOT, "prompts", "drama", "busog.tsx"), "utf8"), "drama"), []);
   assert.ok(checkWorld('export default function world(w) { w.prop("spaceship", [0, 0, 0]); }', "drama").some((x) => x.includes("spaceship")));
@@ -1243,4 +1246,49 @@ test("Pinoy drama worlds play the same at any frame, and the roof is gone only u
   assert.deepEqual([x(0), x(100), x(0)], [0, 0.3, 0]);
   assert.deepEqual([hidden(10), hidden(100), hidden(10)], [0, 1, 0]);
   assert.throws(() => api.place("buwan" as never));
+});
+
+test("dramas: someone walking through the kitchen table is caught, someone beside it is not", async () => {
+  const THREE = await import("three");
+  const { makeDrama } = await import("../remotion/drama.ts");
+  const w = makeDrama({ scenes: [{ start: 0, end: 4 }], words: [{ word: "Kain", start: 1, scene: 0 }] });
+  const { api } = w;
+  const home = api.place("kusina");
+  const dad = api.actor({ at: [-1.6, 0, 0], parent: home });
+  api.actor({ at: [0, 0, 1.3], parent: home, age: "kid" });
+  api.walk(dad, 10, 80, [1.6, 0, 0]);
+  api.cam(0, api.spot(home, 0, 0.9, 0), { cut: true, size: 3, yaw: 0, pitch: 10 });
+  w.ready();
+  const hits = w.check(new THREE.PerspectiveCamera(40, 9 / 16, 0.05, 400)).filter((x) => /walks through|stands inside/.test(x));
+  assert.ok(hits.some((x) => /adult .* walks through/.test(x)), hits.join("\n"));
+  assert.ok(!hits.some((x) => /the kid/.test(x)), hits.join("\n"));
+});
+
+test("dramas: every acting row must be staged as a w.mood on its word", async () => {
+  const { actingIssues } = await import("./bots/howto.ts");
+  const plan = { cast: [{ id: "dad", who: "the dad" }, { id: "boy", who: "the boy" }], rows: [{ scene: 1, word: "laughed", who: "dad", feeling: "laugh", action: "laughs", camera: "dad" }, { scene: 2, word: "Nobody", who: "boy", feeling: "smug", action: "folds arms", camera: "boy" }] };
+  const code = 'w.mood(dadKitchen, w.at(1, "Laughed,") - 2, "laugh"); w.mood(boy, w.at(2, "nobody"), "angry");';
+  const missed = actingIssues(code, plan);
+  assert.equal(missed.length, 1);
+  assert.match(missed[0], /scene 2, on "Nobody": boy is smug/);
+});
+
+test("barangay episodes: the hook opens \"In our barangay,\", is short, and no Tagalog the English voice says wrong", async () => {
+  const { barangayIssues } = await import("./bots/claude-bots.ts");
+  const ok = barangayIssues({ beats: [{ narration: "In our barangay, one thing gets every neighbor out of the house. A brownout!" }, { narration: "Ben woke up. Grandma Pacing watched from her window. Captain Ramon grabbed his megaphone." }] });
+  assert.deepEqual(ok, []);
+  const bad = barangayIssues({ beats: [{ narration: "Every night in the barangay, something happens that no one expects and everyone talks about until the next morning comes, and then the whole street is awake again." }, { narration: "Aling Nena told Kapitan, \"Opo.\" [laughs]" }] });
+  assert.ok(bad.some((x) => x.includes('"In our barangay,"')));
+  assert.ok(bad.some((x) => x.includes("cut it to")));
+  assert.ok(bad.some((x) => x.includes("aling") && x.includes("kapitan") && x.includes("opo")));
+  assert.ok(bad.some((x) => x.includes("[voice directions]")));
+});
+
+test("lip sync: the mouth is shut between words and opens once per syllable while a word is said", async () => {
+  const { mouthAt } = await import("../remotion/drama.ts");
+  const span = { f0: 0, v: [{ word: "Sir,", start: 0, end: 0.42 }, { word: "hundred", start: 0.84, end: 1.44 }] };
+  assert.equal(mouthAt(span, 18), 0); // 0.6 s: the pause after "Sir,"
+  assert.equal(mouthAt(span, 6), 1); // the middle of "Sir,"
+  assert.equal(mouthAt(span, 34), 0.25); // between the two syllables of "hundred"
+  assert.ok(mouthAt(span, 30) >= 0.75 && mouthAt(span, 39) >= 0.75); // each syllable opens it
 });

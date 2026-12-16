@@ -186,6 +186,28 @@ const KINDS: Record<string, Kind> = {
       return { c: dim(c, (0.66 + mid * 0.5 + fine * 0.1 + (block.id - 0.5) * 0.16) * (1 - crack * 0.4)), h: layer * 0.5 + mid * 0.5 + block.id * 0.1 - crack * 0.3, r: 0.9 };
     },
   },
+  // the settings' grounds (remotion/settings.ts)
+  sand: {
+    size: 3, bump: 0.7,
+    paint: ({ at, fbm }) => (u, v) => {
+      const [big, ripple, fine] = [fbm(u, v, 3, 301), Math.sin((v + fbm(u, v, 4, 302, 2) * 0.08) * Math.PI * 2 * 26), at(u, v, 500, 500, 303)];
+      return { c: dim(mix([226, 186, 132], [196, 150, 100], big), 0.9 + ripple * 0.04 + fine * 0.1), h: 0.5 + ripple * 0.25 + fine * 0.15, r: 0.95 };
+    },
+  },
+  snow: {
+    size: 3, bump: 0.5,
+    paint: ({ at, fbm }) => (u, v) => {
+      const [drift, mid, sparkle] = [fbm(u, v, 3, 311), fbm(u, v, 18, 312, 3), at(u, v, 600, 600, 313)];
+      return { c: dim(mix([244, 247, 252], [206, 216, 234], drift * 0.8), 0.94 + mid * 0.08 + (sparkle > 0.93 ? 0.08 : 0)), h: drift * 0.6 + mid * 0.3, r: sparkle > 0.93 ? 0.35 : 0.8 };
+    },
+  },
+  grass: {
+    size: 1.6, bump: 1.2,
+    paint: ({ at, fbm }) => (u, v) => {
+      const [patch, blade, dry] = [fbm(u, v, 4, 321), at(u, v, 90, 700, 322), fbm(u, v, 9, 323, 3)];
+      return { c: dim(mix([74, 118, 46], [138, 140, 70], step(0.55, 0.8, dry)), 0.72 + patch * 0.3 + blade * 0.22), h: blade * 0.8 + patch * 0.2, r: 0.9 };
+    },
+  },
   marble: {
     size: 2, bump: 0.05,
     paint: ({ fbm }) => (u, v) => {

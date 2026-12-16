@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isShort, isStory, readJson, writeJson, type Layout } from "../project.ts";
+import { ROOT, dir, isShort, isStory, isToon, readJson, writeJson, type Layout } from "../project.ts";
 import type { Scenes, Word } from "../schemas.ts";
 
 // What the Explainer composition plays: one or more audio files placed on the timeline.
@@ -125,7 +125,6 @@ export async function elevenlabs(id: string, scenes: Scenes["scenes"], layout: s
 const CONTEXT = {
   calm: "Narrator of a calm YouTube explainer about money, talking to one curious viewer like a friend: warm, low, unhurried, with real surprise at the twists and weight on the payoff lines.",
   hype: "Coach giving a motivational speech about money, discipline and hard work: intense, with conviction that builds line by line, quiet and heavy on the hard truths, loud on the commands.",
-  drama: "A grown Filipino man telling one friend, in simple English, the true story of someone in his family who loved him: warm, slow and close, with love in the happy moments and his voice almost breaking on the sad ones, holding back tears. Always a full, clear speaking voice, never a whisper.",
 };
 const PCM_RATE = 24000;
 type InworldAlignment = { words: string[]; wordStartTimeSeconds: number[]; wordEndTimeSeconds: number[] };
@@ -195,7 +194,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
   // (2026-12-05: the same line alone was 5 dB crisper in 2-8 kHz). Other layouts keep one request per scene.
   const short = isShort(layout);
   const key = process.env.INWORLD_API_KEY;
-  const drama = layout === "drama";
+  const drama = isToon(layout); // dramas and barangay episodes: the same plain voice
   const voiceId = drama ? process.env.INWORLD_VOICE_ID_DRAMA : (mono && process.env.INWORLD_VOICE_ID_MONO) || process.env.INWORLD_VOICE_ID || "Dennis";
   if (!voiceId) throw new Error("Pinoy dramas have no voice yet: put an English Inworld voice id in INWORLD_VOICE_ID_DRAMA in .env");
   if (!key) throw new Error("VID_VOICE=inworld needs INWORLD_API_KEY in .env (the Base64 API credential from the Inworld Portal)");
@@ -226,7 +225,8 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
         audioConfig: { audioEncoding: "PCM", sampleRateHertz: PCM_RATE, speakingRate: layout === "howto" ? HOWTO_TEMPO : short ? shortTempo() : s.speed },
         deliveryMode: "CREATIVE",
         // Shorts carry their own steering tags, which end Reasoning anyway; the other layouts let it write the delivery.
-        synthesisContext: short ? { previousRequests } : { reasoning: "REASONING_ON", reasoningContext: drama ? CONTEXT.drama : mono ? CONTEXT.hype : CONTEXT.calm, previousRequests },
+        // Dramas: the user's roblox_rant voice exactly as it is, no steering, no context, no pitch (user, 2026-12-12).
+        ...(drama ? {} : { synthesisContext: short ? { previousRequests } : { reasoning: "REASONING_ON", reasoningContext: mono ? CONTEXT.hype : CONTEXT.calm, previousRequests } }),
         applyTextNormalization: "ON",
         timestampType: "WORD",
       }),
@@ -254,7 +254,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
   }
   writeFileSync(dir(id, "audio", "voice.wav"), wav(Buffer.concat(pcm), PCM_RATE));
   // INWORLD_PITCH semitones up or down (0 for "ricks", 2026-12-04). Length and word times stay put.
-  const r = 2 ** ((Number(process.env.INWORLD_PITCH) || 0) / 12);
+  const r = drama ? 1 : 2 ** ((Number(process.env.INWORLD_PITCH) || 0) / 12);
   if (r !== 1) {
     const f = dir(id, "audio", "voice.wav");
     execFileSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", f, "-filter:a", `asetrate=${PCM_RATE * r},aresample=${PCM_RATE},atempo=${1 / r}`, `${f}.pitch.wav`], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
@@ -350,7 +350,7 @@ export const voice: Job = async ({ state, activity, signal }) => {
   const hype = state.layout === "mono";
   const kVoice = process.env.KOKORO_VOICE_MONO || "af_heart";
   // VID_VOICE_SHORT: every Short's engine (Inworld since 2026-12-03, ~3x cheaper than ElevenLabs); long videos as before.
-  const engine = (state.layout === "drama" && "inworld") || (state.layout !== "long" && process.env.VID_VOICE_SHORT) || process.env.VID_VOICE_MONO || process.env.VID_VOICE || "kokoro";
+  const engine = (isToon(state.layout) && "inworld") || (state.layout !== "long" && process.env.VID_VOICE_SHORT) || process.env.VID_VOICE_MONO || process.env.VID_VOICE || "kokoro";
   const io = [dir(state.id, "scenes.json"), dir(state.id, "audio")];
   const extra = hype ? ["rage"] : [];
   let r;

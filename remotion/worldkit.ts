@@ -4,6 +4,7 @@ import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { ACTS, YAW, makeCast, type Who } from "./cast.ts";
 import type { DrawnSound } from "./drawn.tsx";
 import { makeProps } from "./props3d.ts";
+import { SETTINGS, type SettingName } from "./settings.ts";
 import { SURFACES, moneyMats, print, surface } from "./surfaces.ts";
 import { TOON, toonSurface } from "./toon.ts";
 import { FPS, H, W, font } from "./theme.ts";
@@ -14,7 +15,7 @@ import { FPS, H, W, font } from "./theme.ts";
 
 export type V3 = [number, number, number];
 type SceneIn = { start?: number; end?: number };
-type WordIn = { word: string; start: number; scene: number };
+type WordIn = { word: string; start: number; end?: number; scene: number };
 type Target = THREE.Object3D | V3 | (THREE.Object3D | V3)[];
 export type CamOpts = { yaw?: number; pitch?: number; fill?: number; dur?: number; cut?: boolean; follow?: boolean; size?: number };
 type Shot = Required<Omit<CamOpts, "size">> & { f: number; target: Target; size: number; box?: THREE.Box3; low?: boolean; drift: number };
@@ -859,7 +860,14 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
     runOn(x0, x1, y, mat(m), g);
     return g;
   };
+  // Where the video happens (remotion/settings.ts): its ground here, its sky, far land, light and weather in World.tsx.
+  let where: SettingName | undefined;
+  const setting = (name: string) => {
+    if (!(name in SETTINGS)) throw new Error(`no setting "${name}"; there are ${Object.keys(SETTINGS).join(", ")}`);
+    where = name as SettingName;
+  };
   const ground = ({ cut = 1.2, soil = 4, top = "asphalt" as MatName }: { cut?: number; soil?: number; top?: MatName } = {}) => {
+    if (where) top = SETTINGS[where].ground; // the setting's ground, so no two videos in a row stand on the same street
     cutZ.value = cut;
     const slab = (y0: number, y1: number, m: THREE.Material) => {
       const o = new THREE.Mesh(metreUV(new THREE.BoxGeometry(160, y1 - y0, 60)), m);
@@ -1083,10 +1091,10 @@ export function makeWorld({ scenes, words, toon = false }: { scenes: SceneIn[]; 
 
   const api = {
     THREE, total, at, start, end, mat, glowMat, lamp, neon, prop, box, cyl, ball, ring, lathe, extrude, tube, poly, lump, cloth, drape, group, text, bundle, cash, coin, goldBars, person, act, mood, face,
-    walk: go, hold, ride, drop, pop, grow, move, turn, shake, hide, show, fade, glow, arrow, dust, debris, sparks, sound, bed, cast: cast.looks, ground, floor, tunnel, pit, holey, cam,
+    walk: go, hold, ride, drop, pop, grow, move, turn, shake, hide, show, fade, glow, arrow, dust, debris, sparks, sound, bed, cast: cast.looks, setting, ground, floor, tunnel, pit, holey, cam,
   };
   const repaint = () => painted.forEach((p) => p());
-  return { api, root, total, pose, placeCam, aim, light, ready, check, soundsByScene, repaint, kit: { add, runOn, track, effects, late, marks, sounds, painted, num, start } };
+  return { api, root, total, where: () => where, pose, placeCam, aim, light, ready, check, soundsByScene, repaint, kit: { add, runOn, track, effects, late, marks, sounds, painted, num, start } };
 }
 export type World = ReturnType<typeof makeWorld>;
 export type W = World["api"];

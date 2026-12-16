@@ -5,14 +5,14 @@ import { renderFrames, selectComposition } from "@remotion/renderer";
 import { z } from "zod";
 import { PLACES, THINGS } from "../../remotion/drama.ts";
 import { FEELINGS } from "../../remotion/faces.ts";
-import { AGES, HAIRS, HATS, MOODS, POSES, SKINS, TOPS } from "../../remotion/people2d.ts";
+import { AGES, HAIRS, HATS, POSES, SKINS, TOPS } from "../../remotion/people2d.ts";
 import { PROPS } from "../../remotion/props3d.ts";
 import { SURFACES } from "../../remotion/surfaces.ts";
 import { TIMES, TOON } from "../../remotion/toon.ts";
 import type { ExplainerProps } from "../../remotion/Explainer.tsx";
 import { OPUS, runClaude } from "../claude.ts";
 import type { Job } from "../office.ts";
-import { looksOf, type Looks } from "../howto-looks.ts";
+import { looksOf, settingSay, type Looks } from "../howto-looks.ts";
 import { ROOT, dir, type Layout } from "../project.ts";
 import { playable, soundList } from "../sounds.ts";
 import { fill } from "./claude-bots.ts";
@@ -25,9 +25,9 @@ import { readVoiced, type VoicedScenes } from "./voice.ts";
 // way with their own kit (remotion/drama.ts), prompts and example.
 const FPS = 30;
 const EVERY = 15; // the contact sheet: two frames a second
-const EXAMPLE = { howto: join(ROOT, "prompts", "howto", "bank.tsx"), drama: join(ROOT, "prompts", "drama", "busog.tsx") };
+const EXAMPLE = { howto: join(ROOT, "prompts", "howto", "bank.tsx"), drama: join(ROOT, "prompts", "drama", "busog.tsx"), barangay: join(ROOT, "prompts", "drama", "busog.tsx") };
 type Style = keyof typeof EXAMPLE;
-const styleOf = (layout: Layout): Style => (layout === "drama" ? "drama" : "howto");
+const styleOf = (layout: Layout): Style => (layout === "drama" || layout === "barangay" ? layout : "howto"); // barangay: the drama kit, their own prompts
 export const worldPath = (id: string) => dir(id, "draw", "world.tsx");
 export const worldOf = (id: string): string | undefined => (existsSync(worldPath(id)) ? toJs(readFileSync(worldPath(id), "utf8")) : undefined);
 
@@ -37,9 +37,9 @@ export function checkWorld(code: string, style: Style = "howto"): string[] {
   if (!/export default function/.test(code)) out.push("the file must `export default function world(w) { … }`");
   if (/\b(Math\.random|Date\.now|performance\.now)\b|\b(setTimeout|requestAnimationFrame|fetch)\(|\b(globalThis|window|document|process)\.\w/.test(code)) out.push("no Math.random, clocks, timers, network, window or document: every frame must come out the same every time");
   if (/^\s*import\s(?!type)/m.test(code) || /\brequire\(/.test(code)) out.push("no imports: everything is on `w` (three.js itself is w.THREE)");
-  const none = [...code.matchAll(/w\.prop\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((x) => !PROPS[x] && !(style === "drama" && THINGS[x]));
+  const none = [...code.matchAll(/w\.prop\(\s*"([^"]+)"/g)].map((m) => m[1]).filter((x) => !PROPS[x] && !(style !== "howto" && THINGS[x]));
   if (none.length) out.push(`there are no props called ${[...new Set(none)].join(", ")}; use names from the list, or build it`);
-  if (style === "drama") {
+  if (style !== "howto") {
     const named = (re: RegExp, all: object, what: string) => {
       const bad = [...new Set([...code.matchAll(re)].map((m) => m[1]).filter((x) => !(x in all)))];
       if (bad.length) out.push(`there are no ${what} called ${bad.join(", ")}; there are ${Object.keys(all).join(", ")}`);
@@ -60,7 +60,7 @@ export function checkWorld(code: string, style: Style = "howto"): string[] {
 }
 
 // Who this video's people are, written into its world so every picture of them is the same.
-export const withLooks = (code: string, looks?: Looks) => (looks ? code.replace(/export default function world\(w\)\s*\{/, (m) => `${m}\n  w.cast(${JSON.stringify({ you: looks.you.look, villain: looks.villain.look })}); /* set by the app: keep */`) : code);
+export const withLooks = (code: string, looks?: Looks) => (looks ? code.replace(/export default function world\(w\)\s*\{/, (m) => `${m}\n  w.cast(${JSON.stringify({ you: looks.you.look, villain: looks.villain.look })}); /* set by the app: keep */${looks.setting ? `\n  w.setting(${JSON.stringify(looks.setting)}); /* set by the app: keep */` : ""}`) : code);
 // The dollar eyes opened three videos in a row and came back up to a dozen times in one (2026-12-11).
 export const greedyIssue = (code: string) => {
   const n = code.match(/"greedy"/g)?.length ?? 0;
@@ -132,8 +132,41 @@ const kit = (style: Style): Record<string, string> =>
         props: named(THINGS), more: Object.keys(PROPS).join(", "), surfaces: Object.keys(TOON).join(", "), places: named(PLACES),
         times: named(Object.fromEntries(Object.entries(TIMES).map(([k, t]) => [k, t.about]))),
         people: `age: ${Object.keys(AGES).join(", ")} · skin: ${Object.keys(SKINS).join(", ")} · hair: ${HAIRS.join(", ")} · top: ${TOPS.join(", ")} · hat: ${HATS.join(", ")}`,
-        moods: MOODS.join(", "), poses: POSES.join(", "),
+        moods: Object.entries(FEELINGS).map(([k, v]) => `${k} (${v})`).join(", "), poses: POSES.join(", "), // the how-to faces (2026-12-12)
       };
+
+// The acting plan (prompts/acting-drama.md, acting-howto.md; user, 2026-12-12: "the expression and other action should be the
+// same as the voice-over"; for the how-tos too since 2026-12-15, "lacking in facial expression"): who is on screen and what
+// they feel and do, on the word it changes. The world must stage every row. perScene: the fewest rows a scene may have.
+const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
+const FEELING_NAMES = Object.keys(FEELINGS) as [string, ...string[]];
+const actingSchema = (v: VoicedScenes, perScene = 1) =>
+  z.object({
+    cast: z.array(z.object({ id: z.string().regex(/^[a-z]+$/), who: z.string().min(3) })).min(1).max(6),
+    rows: z.array(z.object({ scene: z.number().int().min(1).max(v.scenes.length), word: z.string().min(1).transform((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")), nth: z.number().int().min(1).max(9).optional(), who: z.string(), feeling: z.enum(FEELING_NAMES), action: z.string().min(2).max(140), camera: z.string().min(2).max(140) })).min(v.scenes.length),
+  }).superRefine((a, ctx) => {
+    const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["rows"], message });
+    const ids = new Set(a.cast.map((c) => c.id));
+    for (const r of a.rows) {
+      if (!ids.has(r.who)) bad(`the row on "${r.word}" (scene ${r.scene}) is for "${r.who}", who isn't in the cast`);
+      const times = v.words.filter((w) => w.scene === r.scene - 1 && norm(w.word) === norm(r.word)).length;
+      if (times < (r.nth ?? 1)) bad(`scene ${r.scene} has ${times ? `"${r.word}" only ${times} time(s)` : `no word "${r.word}"`}`);
+    }
+    for (let n = 1; n <= v.scenes.length; n++) { const k = a.rows.filter((r) => r.scene === n).length; if (k < perScene) bad(`scene ${n} has ${k ? `only ${k} row` : "no row"}; give it at least ${perScene}, a face change on each word that turns it`); }
+    const used = (f: string) => a.rows.filter((r) => r.feeling === f).length;
+    if (used("confused") > 2) bad(`"confused" is used ${used("confused")} times; twice at most`);
+    if (used("greedy") > 1) bad(`"greedy" is used ${used("greedy")} times; once at most`);
+  });
+export type Acting = z.infer<ReturnType<typeof actingSchema>>;
+const frameOfWord = (v: VoicedScenes, scene: number, word: string, nth = 1) => Math.round((v.words.filter((w) => w.scene === scene - 1 && norm(w.word) === norm(word))[nth - 1]?.start ?? 0) * FPS);
+const actingText = (a: Acting, v: VoicedScenes) =>
+  [...a.cast.map((c) => `- ${c.id}: ${c.who}`), "", ...a.rows.map((r) => `- Scene ${r.scene}, on "${r.word}"${r.nth ? ` (its ${r.nth}. time)` : ""} (frame ${frameOfWord(v, r.scene, r.word, r.nth)}): ${r.who} is ${r.feeling}. Does: ${r.action}. Camera: ${r.camera}.`)].join("\n");
+// The rows the world doesn't stage: each needs `w.mood(<id…>, w.at(scene, "word"…), "feeling")`.
+export function actingIssues(code: string, a: Acting): string[] {
+  const calls = [...code.matchAll(/w\.mood\(\s*([a-zA-Z_$][\w$]*)\s*,\s*w\.at\(\s*(\d+)\s*,\s*"([^"]+)"\s*(?:,\s*(\d+)\s*)?\)[^;\n]*?,\s*"([a-z]+)"\s*\)/g)].map((m) => ({ who: m[1].toLowerCase(), scene: Number(m[2]), word: norm(m[3]), nth: Number(m[4] ?? 1), feeling: m[5] }));
+  const missed = a.rows.filter((r) => !calls.some((c) => c.who.startsWith(r.who) && c.scene === r.scene && c.word === norm(r.word) && c.nth === (r.nth ?? 1) && c.feeling === r.feeling));
+  return missed.map((r) => `the acting plan says scene ${r.scene}, on "${r.word}"${r.nth ? ` (its ${r.nth}. time)` : ""}: ${r.who} is ${r.feeling} (${r.action}); write w.mood(${r.who}, w.at(${r.scene}, "${r.word}"${r.nth && r.nth > 1 ? `, ${r.nth}` : ""}), "${r.feeling}") on the ${r.who} of that scene and stage the action`);
+}
 
 const worldSchema = (style: Style) => z.object({ code: z.string().min(400) }).superRefine((x, ctx) => [...checkWorld(x.code, style), ...(style === "howto" ? [greedyIssue(x.code)].filter(Boolean) : [])].forEach((message) => ctx.addIssue({ code: "custom", path: ["code"], message })));
 const Fix = z.object({ issues: z.array(z.string()), edits: z.array(z.object({ old: z.string().min(1), new: z.string() })) });
@@ -143,14 +176,25 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   const style = styleOf(state.layout);
   const v = readVoiced(state.id);
   const looks = style === "howto" ? looksOf(state.id) : undefined;
-  const who: Record<string, string> = { you: looks?.you.say ?? "a man with side-parted hair and a white shirt", villain: looks?.villain.say ?? "a man with a dark blue jacket and a yellow scarf", opening: looks ? `${looks.opening.say}. "You" start ${looks.opening.mood}` : "as the first scene's picture says" };
+  const who: Record<string, string> = { you: looks?.you.say ?? "a man with side-parted hair and a white shirt", villain: looks?.villain.say ?? "a man with a dark blue jacket and a yellow scarf", opening: looks ? `${looks.opening.say}. "You" start ${looks.opening.mood}` : "as the first scene's picture says", setting: settingSay(looks) };
   const steps = stepsOf(v);
   const asked = [note, existsSync(dir(state.id, "draw", "note.txt")) ? readFileSync(dir(state.id, "draw", "note.txt"), "utf8") : ""].filter(Boolean).join("\n");
   mkdirSync(dir(state.id, "draw"), { recursive: true });
   const fresh = !existsSync(worldPath(state.id));
+  const actingPath = dir(state.id, "draw", "acting.json");
+  let acting: Acting | undefined;
+  if (fresh || !existsSync(actingPath)) {
+    activity("planning the acting, word by word");
+    const prompt = style === "howto"
+      ? fill("acting-howto", { steps, moods: FEELING_NAMES.join(", "), you: who.you, villain: who.villain }, asked || undefined)
+      : fill("acting-drama", { steps, moods: FEELING_NAMES.join(", "), kind: style === "barangay" ? "a funny barangay episode: neighbors, one everyday event, a punchline" : "an \"In this town\" drama, funny first and heartbreaking at the end" }, asked || undefined);
+    acting = await runClaude({ model: OPUS, prompt, schema: actingSchema(v, style === "howto" ? 2 : 1), timeoutMs: SLOW, signal });
+    writeFileSync(actingPath, JSON.stringify(acting, null, 2));
+  } else acting = JSON.parse(readFileSync(actingPath, "utf8")) as Acting;
+  const acted = { acting: acting ? actingText(acting, v) : "" };
   if (fresh) {
     activity("building the world");
-    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, ...who, ...kit(style), sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
+    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, ...who, ...kit(style), ...acted, sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
     writeFileSync(worldPath(state.id), withLooks(w.code, looks));
   }
   const serveUrl = await bundleFor(dir(state.id), activity);
@@ -159,17 +203,19 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   try {
     // Crashes are fixed until it plays; a world that plays is looked over twice, then it's the user's to judge.
     let reviews = 0;
-    for (let round = 0; round < 5; round++) {
+    for (let round = 0; round < (acting ? 7 : 5); round++) { // a drama keeps going until every acting row is staged
       seen = await lookAt(state.id, propsOf(v, state.id, [], state.layout), serveUrl, activity, signal);
-      if (!seen.crashed.length && reviews === 2) break;
-      if (!seen.crashed.length) reviews++;
       const code = readFileSync(worldPath(state.id), "utf8");
+      const unacted = acting ? actingIssues(code, acting) : [];
+      if (!seen.crashed.length && reviews >= 2 && !unacted.length) break;
+      if (!seen.crashed.length) reviews++;
+      seen.problems = [...seen.problems, ...unacted];
       activity(seen.crashed.length ? "fixing what broke" : "looking over every step");
       const wrong = seen.crashed.length
         ? `It crashed, so there are no pictures yet: ${seen.crashed.join("; ").slice(0, 900)}`
         : `${seen.problems.length ? `Measured problems:\n${seen.problems.map((p) => `- ${p}`).join("\n")}\n\n` : ""}Look at every sheet with Read: ${seen.sheets.join(", ")}.`;
       const ask = asked && reviews < 2 ? `\n\nThe user asked for this, do it first:\n${asked}` : "";
-      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, ...who, ...kit(style), wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
+      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, ...who, ...kit(style), ...acted, wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
       if (!fix.edits.length) break;
       const next = applyEdits(code, fix.edits);
       const bad = checkWorld(next.code, style);
@@ -185,5 +231,6 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   }
   if (seen.crashed.length) throw new Error(`the 3D world still crashes: ${seen.crashed[0].slice(0, 300)}. Hit Retry to have it fixed again`);
   rmSync(dir(state.id, "draw", "note.txt"), { force: true });
-  return `${fresh ? "Built" : "Reworked"} the 3D world in ${v.scenes.length} steps.${fixed.length ? ` Fixed ${fixed.length} thing(s): ${fixed.slice(0, 3).join("; ").slice(0, 400)}.` : " Looked at every half second, all good."}${seen.problems.length ? ` Still open: ${seen.problems.slice(0, 2).join("; ")}.` : ""}`;
+  const offPlan = acting ? actingIssues(readFileSync(worldPath(state.id), "utf8"), acting).length : 0;
+  return `${offPlan ? `${offPlan} face change(s) of the acting plan still aren't staged. ` : ""}${fresh ? "Built" : "Reworked"} the 3D world in ${v.scenes.length} steps.${fixed.length ? ` Fixed ${fixed.length} thing(s): ${fixed.slice(0, 3).join("; ").slice(0, 400)}.` : " Looked at every half second, all good."}${seen.problems.length ? ` Still open: ${seen.problems.slice(0, 2).join("; ")}.` : ""}`;
 };

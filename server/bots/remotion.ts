@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type RenderMediaOptions } from "@remotion/renderer";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isShort, isStory, isWorld, readJson, writeJson, type Layout, type State } from "../project.ts";
+import { ROOT, dir, isShort, isStory, isToon, isWorld, readJson, writeJson, type Layout, type State } from "../project.ts";
 import { CoverCheck, Review, castLooks, chaptersOf, type FactCheck, type Scene, type Script } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { fill } from "./claude-bots.ts";
@@ -58,7 +58,7 @@ export const propsOf = (v: VoicedScenes, id: string, tracks: Track[] = [], layou
   if (layout === "blender") Object.assign(props, { story: true, drawn: [], blenderVideo: "blender.mp4", blenderSounds: bakeOf(id).sounds });
   // "How to build" Shorts: the picture is one 3D world (remotion/World.tsx).
   if (isWorld(layout)) Object.assign(props, { drawn: [], world: worldOf(id) });
-  if (layout === "drama") Object.assign(props, { drama: true, refrain: readJson<Script>(dir(id, "script.json")).refrain });
+  if (isToon(layout)) Object.assign(props, { drama: true, clean: layout === "barangay", refrain: readJson<Script>(dir(id, "script.json")).refrain });
   if (layout !== "long") return props;
   // Long videos render 16:9, split screen, with the chapter titles beside the picture, and a new track each chapter:
   // the rotation continues from this video's track, each played from the top.
@@ -76,7 +76,7 @@ export const tracksFor = (activity: (l: string) => void, state: State) => {
   const run_ = (args: string[]) => run("uv", args);
   // Story Shorts and money-story Shorts rotate through story/ (STORY_MUSIC pins one); the calm "corporate" tracks were wrong
   // for a con story (user, 2026-12-03). EXPLAINED_MUSIC names a calm track, so it never applies there.
-  const pick = state.layout === "drama" ? process.env.DRAMA_MUSIC || "emotional-piano.mp3" : isStory(state.layout) || isShort(state.layout) ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
+  const pick = state.layout === "drama" ? process.env.DRAMA_MUSIC || "emotional-piano.mp3" : state.layout === "barangay" ? process.env.BARANGAY_MUSIC || "quirky-bassoon.mp3" : isStory(state.layout) || isShort(state.layout) ? process.env.STORY_MUSIC : calm ? process.env.EXPLAINED_MUSIC : process.env.MONO_MUSIC;
   return musicLibrary(run_, musicDirFor(state.layout), state.music ?? pick, relative(join(ROOT, "public"), musicDirFor(state.layout)));
 };
 
@@ -312,7 +312,7 @@ export const render: Job = async ({ state, activity, signal }) => {
       composition,
       inputProps: props,
       codec: "h264",
-      ...(isWorld(state.layout) ? { concurrency: state.layout === "drama" ? 1 : 2 } : {}), // each tab holds the whole 3D world; a drama's two passed 4 GB
+      ...(isWorld(state.layout) ? { concurrency: isToon(state.layout) ? 1 : 2 } : {}), // each tab holds the whole 3D world; a drama's two passed 4 GB
       outputLocation: dir(state.id, "out.mp4"),
       ffmpegOverride: louder,
       onProgress: ({ progress }) => {
@@ -333,12 +333,13 @@ export const render: Job = async ({ state, activity, signal }) => {
       // A Short's description is its Facebook caption: the pick-a-side question goes under the title so it's live from the
       // first view (the chocolate Short's pinned comment went up 5 h late), and no disclaimer.
       const short = isShort(state.layout);
-      const steps = state.layout === "howto" && script.steps ? `\n\nHow it works:\n${script.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}` : "";
-      const post = short || state.layout === "drama";
-      const made = state.layout === "drama" ? "\n\nThis story is made up." : ""; // told as "I", so it says it is fiction
-      const head = (post && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title) + steps + made;
+      // How-to steps go in the pinned comment: Facebook rates captions over 400 characters lower, and it starts the comments.
+      const steps = state.layout === "howto" && script.steps ? `\nHow it works:\n${script.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n` : "";
+      const post = short || isToon(state.layout);
+      const made = isToon(state.layout) ? "\n\nThis story is made up." : ""; // told as "I", so it says it is fiction
+      const head = (post && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title) + made;
       writeFileSync(dir(state.id, "description.txt"), videoDescription(head, chapters, fc, credit, !post && state.layout !== "built"));
-      if (script.pinned_comment) writeFileSync(dir(state.id, "comment.txt"), pinnedComment(script.pinned_comment, !!props.wide));
+      if (script.pinned_comment) writeFileSync(dir(state.id, "comment.txt"), pinnedComment(script.pinned_comment, !!props.wide) + steps);
     }
     const songs = props.chapterMusic?.length ? props.chapterMusic : props.music ? [props.music] : [];
     const song = songs.length ? ` Music: ${[...new Set(songs.map((t) => t.src.split("/").pop()))].join(", ")}.` : " No music (add a sound in TikTok).";

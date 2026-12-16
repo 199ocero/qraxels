@@ -23,14 +23,18 @@ export const gateAfter = (step: Step, layout: Layout): Gate | undefined => (layo
 // move, the doubters, the payoff, eased camera moves, and a cut on the last word so it loops.
 // "howto" is a vertical "how to build" money Short (2026-12-10): one dark three.js world per video that gets
 // built piece by piece, every object in its real colours (prompts/script-howto.md, prompts/draw-howto.md, remotion/World.tsx).
-// "drama" is a vertical tear-jerker for Filipinos, told in English, of 85–115 s (2026-12-11): drawn big-headed people in a cartoon Philippines, one
-// world per video like "howto" (prompts/script-drama.md, prompts/draw-drama.md, remotion/drama.ts), one English voice, piano.
-export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender", "howto", "drama"] as const;
+// "drama" is a vertical "In this town" story of ~2.5–3 min (2026-12-12, was a Pinoy tear-jerker): funny, then a twist; drawn
+// big-headed people in a cartoon town, one world per video like "howto" (prompts/script-drama.md, prompts/draw-drama.md,
+// remotion/drama.ts), the Inworld roblox_rant voice, one word of caption at a time, piano.
+// "barangay" (2026-12-12) is a ~55 s comedy episode in the same cartoon world and voice as "drama": "In our barangay, …", one
+// street and its recurring neighbors, one funny everyday event and its punchline (prompts/script-barangay.md).
+export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender", "howto", "drama", "barangay"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 // Story Shorts: told as one story in one ElevenLabs take, with the story music and a named cast.
 export const isStory = (layout: Layout) => layout === "explained" || layout === "blender";
 // One three.js world for the whole video (draw/world.tsx), played by remotion/World.tsx.
-export const isWorld = (layout: string) => layout === "howto" || layout === "drama";
+export const isToon = (layout: string) => layout === "drama" || layout === "barangay"; // the drama's cartoon kit and Inworld voice
+export const isWorld = (layout: string) => layout === "howto" || isToon(layout);
 // Facebook/YouTube Shorts read by the "ricks" voice at SHORT_TEMPO over the channel theme, cut on the last word.
 export const isShort = (layout: string) => layout === "short" || layout === "howto";
 

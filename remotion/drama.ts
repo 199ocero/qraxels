@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { AGES, HAIRS, HATS, MOODS, POSES, SKINS, TOPS, frameOf, liftOf, paintPerson, type Base, type Look, type Mood, type State } from "./people2d.ts";
-import { TIMES, type Time } from "./toon.ts";
+import { LOOK, TIMES, type Time } from "./toon.ts";
 import { FPS, font } from "./theme.ts";
+import { armsOf, type ActName } from "./cast.ts";
+import { CARRIES, FEELINGS, paintAround, paintFeeling, squashOf, type Face, type Feeling } from "./faces.ts";
 import { FOV, makeWorld, type V3, type World } from "./worldkit.ts";
 
 // The kit a Pinoy drama's world is written with (layout "drama", projects/{id}/draw/world.tsx; prompts/draw-drama.md
@@ -38,7 +40,18 @@ export const THINGS: Record<string, string> = {
   tricycle: "a tricycle 2.2 long facing the camera, sidecar on the left (color, words on its front)", puno: "a leafy tree 4.5 high", niyog: "a coconut palm 6 high", poste: "a power pole 6.5 high", bahay: "a small house of hollow blocks and wood with a tin roof (w, h, d, color)", karatula: "a painted sign on two posts (words, color, w)",
 };
 
+type Said = { word: string; start: number; end: number };
+// How open the speaker's mouth is on frame f: shut between words, one open-and-close per syllable (vowel group) while a word is said.
+export const mouthAt = ({ f0, v }: { f0: number; v: Said[] }, f: number) => {
+  if (!v.length) return [0.15, 0.9, 0.5, 1, 0.25, 0.7][Math.floor((f - f0) / 3) % 6]; // a span with no words in it: the old flap
+  const t = f / FPS, x = v.find((x) => t >= x.start && t < x.end);
+  if (!x) return 0;
+  const n = Math.max(1, x.word.toLowerCase().match(/[aeiouy]+/g)?.length ?? 1);
+  return Math.round(Math.sin(Math.PI * ((((t - x.start) / (x.end - x.start)) * n) % 1)) * 4) / 4 || 0.25;
+};
+
 export function makeDrama({ scenes, words }: Parameters<typeof makeWorld>[0]) {
+  const said: Said[] = words.map((x, i) => ({ word: x.word, start: x.start, end: x.end ?? words[i + 1]?.start ?? x.start + 0.3 }));
   let framed = false; // the cameras are fitted: before that there is no view to ask for
   const world = makeWorld({ scenes, words, toon: true });
   const { api: w, root, kit } = world;
@@ -345,15 +358,64 @@ export function makeDrama({ scenes, words }: Parameters<typeof makeWorld>[0]) {
   const timeAt = (f: number) => times.findLast((x) => f >= x.f)?.t ?? times[0]?.t ?? TIMES.umaga;
 
   // ---- people ----
+  // Arms and faces as the how-to people have them (remotion/cast.ts, user 2026-12-12): thin black arms from the shoulders'
+  // outer edge, reaching what they hold, and the how-to faces. Gestures the how-to people don't have keep the drama's arms.
+  const STICK: Partial<Record<Pose, ActName>> = { stand: "stand", hold: "hold", give: "give", point: "point", work: "work" };
+  const FEEL: Record<string, Feeling> = { worried: "nervous", sob: "cry", sick: "tired", shy: "smile" };
+  const FACES = [...new Set([...MOODS, ...Object.keys(FEELINGS)])];
+  const feelingOf = (m: string): Feeling => FEEL[m] ?? (m as Feeling);
+  const armsAt = (pose: Pose, look: Look, side: boolean, f: number, seed: number, step?: number): [number, number, number][] | undefined => {
+    const { w, hip } = frameOf(look);
+    if (step !== undefined && pose === "stand") return [-1, 1].map((q) => [q * w * 2.1 * Math.sin(step) + w * 0.2, hip + 8, q * 4]);
+    const a = STICK[pose];
+    return a && armsOf(a, look, side, f, seed);
+  };
   type Span<T> = { f0: number; f1: number; v: T };
-  type Actor = G & { userData: { look: Look; moods: { f: number; v: Mood }[]; ways: { f: number; v: Way }[]; poses: Span<Pose>[]; bases: Span<Base>[]; talks: Span<true>[]; walks: Span<(f: number) => number>[]; base: Base; card: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; state?: State; from?: V3; head: THREE.Mesh; body: THREE.Mesh; front: G; seed: number; painted?: string } };
+  type Actor = G & { userData: { look: Look; face?: Face; moods: { f: number; v: string }[]; ways: { f: number; v: Way }[]; poses: Span<Pose>[]; bases: Span<Base>[]; talks: Span<Said[]>[]; walks: Span<(f: number) => number>[]; base: Base; card: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; state?: State; from?: V3; head: THREE.Mesh; body: THREE.Mesh; front: G; seed: number; painted?: string } };
   const cast: Actor[] = [];
   const at = <T,>(list: { f: number; v: T }[], f: number) => list.findLast((x) => f >= x.f)!;
   const during = <T,>(list: Span<T>[], f: number) => list.findLast((x) => f >= x.f0 && f < x.f1);
+  // Who talks when, across the cast (filled by acting(), at ready): the eyes follow the conversation.
+  let lines: { f0: number; f1: number; who: Actor }[] = [];
+  const posOf = (a: Actor) => a.getWorldPosition(new THREE.Vector3());
+  const lookAt = (a: Actor, f: number): [number, number] => {
+    const i = lines.findLastIndex((l) => l.f0 <= f);
+    if (i < 0) return [0, 0];
+    // a listener looks at the one talking (or who talked last); the talker at the one they answer, else the one who answers them
+    const to = lines[i].who !== a ? lines[i].who : (lines.slice(0, i).findLast((l) => l.who !== a) ?? lines.slice(i).find((l) => l.who !== a))?.who;
+    if (!to) return [0, 0];
+    const [p, q] = [posOf(a), posOf(to)];
+    return [Math.max(-1, Math.min(1, (q.x - p.x) / 1.2)), Math.max(-1, Math.min(1, (q.y - p.y) / 1.5))];
+  };
+  // eased over 5 frames when the conversation turns, in quarter steps so a still face is not repainted
+  const gazeAt = (a: Actor, f: number): [number, number] => {
+    if (!lines.length) return [0, 0];
+    const s = [0, 1, 2, 3, 4].map((d) => lookAt(a, f - d));
+    return [0, 1].map((j) => Math.round((s.reduce((t, v) => t + v[j], 0) / 5) * 4) / 4) as [number, number];
+  };
+  // Talking hands: one gesture per sentence that fits the face, only where the person would otherwise just stand; any act the
+  // file wrote wins (the gestures go in under it).
+  const PLEAD = ["sad", "tired", "worried", "scared", "sick", "cry", "nervous", "shy", "sob"], BOSSY = ["smug", "proud", "angry", "furious", "evil", "greedy"];
+  const acting = () => {
+    lines = cast.flatMap((who) => who.userData.talks.filter((t) => t.v.length).map((t) => ({ f0: t.f0, f1: t.f1, who }))).sort((a, b) => a.f0 - b.f0);
+    for (const a of cast) {
+      const u = a.userData;
+      const said = u.talks.flatMap((t) => { const out: Said[][] = [[]]; for (const x of t.v) { out.at(-1)!.push(x); if (/[.?!]["”]?$/.test(x.word)) out.push([]); } return out.filter((s) => s.length); });
+      const added: Span<Pose>[] = [];
+      for (const [n, s] of said.entries()) {
+        const [f0, f1] = [Math.max(0, Math.round(s[0].start * FPS) - 3), Math.round(s.at(-1)!.end * FPS)];
+        if (during(u.poses, f0)?.v !== "stand" || during(u.walks, f0)) continue;
+        const mood = at(u.moods, f0).v;
+        const v: Pose = PLEAD.includes(mood) ? (n % 2 ? "give" : "pray") : BOSSY.includes(mood) ? (n % 2 ? "hips" : "point") : n % 2 ? "point" : "give";
+        added.push({ f0, f1: Math.max(f1, f0 + 24), v });
+      }
+      u.poses.splice(1, 0, ...added);
+    }
+  };
   const unseen = new THREE.MeshBasicMaterial({ visible: false }); // measures a person for the camera, never drawn
   const pick = <T,>(what: string, v: T | undefined, all: readonly T[]) => { if (v !== undefined && !all.includes(v)) throw new Error(`no ${what} "${v}"; there are ${all.join(", ")}`); };
   const actor = ({ at: pos, parent, face = "camera", mood = "neutral", pose = "stand", base = "stand", ...look }: Look & { at: V3; parent?: THREE.Object3D; face?: Way; mood?: Mood; pose?: Pose; base?: Base }): Actor => {
-    pick("age", look.age, Object.keys(AGES) as (keyof typeof AGES)[]); pick("skin", look.skin, Object.keys(SKINS) as (keyof typeof SKINS)[]); pick("hair", look.hair, HAIRS); pick("top", look.top, TOPS); pick("hat", look.hat, HATS); pick("mood", mood, MOODS); pick("pose", pose, POSES);
+    pick("age", look.age, Object.keys(AGES) as (keyof typeof AGES)[]); pick("skin", look.skin, Object.keys(SKINS) as (keyof typeof SKINS)[]); pick("hair", look.hair, HAIRS); pick("top", look.top, TOPS); pick("hat", look.hat, HATS); pick("mood", mood, FACES); pick("pose", pose, POSES);
     const g = group(pos, parent) as Actor;
     g.name = "actor";
     const { r, h } = frameOf(look);
@@ -393,28 +455,40 @@ export function makeDrama({ scenes, words }: Parameters<typeof makeWorld>[0]) {
       const step = during(u.walks, f)?.v(f);
       const blinkAt = (f + u.seed * 13) % 96;
       const talk = during(u.talks, f);
+      const mouth = talk ? mouthAt(talk, f) : 0;
       const two = Math.floor(f / 2) * 2; // drawn on twos, like a hand-drawn cartoon
       const since = f - mo.f;
       const lively = now.v === "wave" || now.v === "eat" || now.v === "work";
       const state: State = {
-        turn: Math.round(turn * 12) / 12 || 0.01, away: way.v === "away", mood: mo.v, pose: now.v, from: last?.v, k: now.f0 < 0 ? 1 : Math.round(clamp01((f - now.f0) / 9) * 9) / 9, base: b,
+        turn: Math.round(turn * 12) / 12 || 0.01, away: way.v === "away", mood: ((MOODS as readonly string[]).includes(mo.v) ? mo.v : "neutral") as Mood, pose: now.v, from: last?.v, k: now.f0 < 0 ? 1 : Math.round(clamp01((f - now.f0) / 9) * 9) / 9, base: b,
         step: step === undefined ? undefined : step,
         beat: lively ? two * ({ wave: 0.32, eat: 0.14, work: 0.4 } as Record<string, number>)[now.v] : mo.v === "sob" ? two * 0.09 : Math.round(Math.sin((f + u.seed * 9) * 0.05) * 3) / 3,
-        talk: talk ? [0.15, 0.9, 0.5, 1, 0.25, 0.7][Math.floor((f - talk.f0) / 3) % 6] : 0,
+        talk: mouth,
+        gaze: gazeAt(g, f),
         blink: blinkAt < 4 && !lively,
-        tear: mo.v === "cry" ? Math.round(clamp01(((since - 14) % 100) / 46) * 22) / 22 : 0,
+        tear: 0,
       };
+      // the how-to arms, eased over 6 frames out of the pose before
+      const side = Math.abs(state.turn) > 0.36;
+      const armsOfNow = (p: Pose, t: number) => armsAt(p, look, side, t, u.seed, during(u.walks, t)?.v(t));
+      let arms = armsOfNow(now.v, f);
+      const before = last && f - now.f0 < 6 ? armsOfNow(last.v, f) : undefined;
+      if (arms && before) { const e = (f - now.f0 + 1) / 7; arms = arms.map((p, n) => p.map((v, j) => before[n][j] + (v - before[n][j]) * e * e * (3 - 2 * e)) as [number, number, number]); }
+      if (arms) Object.assign(state, { arms: arms.map((p) => p.map(Math.round) as [number, number, number]), over: !side && now.v === "hold" });
+      const feeling = feelingOf(mo.v);
+      u.face = { feeling, take: mo.f < 0 ? 1 : Math.min(1, (f - mo.f) / 10), beat: CARRIES[feeling]?.shake ? two + u.seed : 0, blink: state.blink ?? false, turn: Math.abs(state.turn), mirrored: state.turn < 0 };
       u.state = state;
       const breath = 1 + 0.007 * Math.sin((f + u.seed * 9) * 0.07) + (mo.v === "sob" ? 0.012 * Math.sin(f * 0.75) : mo.v === "laugh" ? 0.014 * Math.abs(Math.sin(f * 0.5)) : 0);
       front.scale.set(1, breath, 1);
       const dir = state.turn < 0 ? -1 : 1;
-      for (const x of held) if (x.p === g) { x.o.visible = f >= x.f0 && f < x.f1; x.o.position.set(dir * x.at[0], x.at[1] + lift, x.at[2]); }
+      const hands = state.arms && state.pose === "hold" ? state.arms : undefined; // the hands' middle, in centimetres
+      for (const x of held) if (x.p === g) { x.o.visible = f >= x.f0 && f < x.f1; if (hands) x.o.position.set(dir * ((hands[0][0] + hands[1][0]) / 200), (Math.min(hands[0][1], hands[1][1]) - 3) / 100 + lift, x.at[2]); else x.o.position.set(dir * x.at[0], x.at[1] + lift, x.at[2]); }
     });
     return g;
   };
   const held: { p: Actor; o: THREE.Object3D; f0: number; f1: number; at: V3 }[] = [];
   const isActor = (p: THREE.Object3D, what: string): Actor => { if (p?.name !== "actor") throw new Error(`w.${what} needs someone made by w.actor`); return p as Actor; };
-  const mood = (p: THREE.Object3D, f: number, v: Mood) => { pick("mood", v, MOODS); const { moods } = isActor(p, "mood").userData; kit.marks.push(kit.num(f, "mood")); moods.push({ f, v }); moods.sort((a, b) => a.f - b.f); };
+  const mood = (p: THREE.Object3D, f: number, v: string) => { pick("mood", v, FACES); const { moods } = isActor(p, "mood").userData; kit.marks.push(kit.num(f, "mood")); moods.push({ f, v }); moods.sort((a, b) => a.f - b.f); };
   const face = (p: THREE.Object3D, f: number, v: Way) => { if (typeof v !== "number" && v !== "away" && !(v in TURN)) throw new Error(`no way "${v}"; there are left, right, camera, away, or -1 to 1`); const { ways } = isActor(p, "face").userData; kit.marks.push(kit.num(f, "face")); ways.push({ f, v }); ways.sort((a, b) => a.f - b.f); };
   const act = (p: THREE.Object3D, f0: number, f1: number, v: Pose | "sit" | "bed") => {
     const u = isActor(p, "act").userData;
@@ -423,7 +497,13 @@ export function makeDrama({ scenes, words }: Parameters<typeof makeWorld>[0]) {
     pick("pose", v, POSES);
     u.poses.push({ f0, f1, v });
   };
-  const talk = (p: THREE.Object3D, f0: number, f1: number) => { kit.marks.push(kit.num(f0, "talk")); isActor(p, "talk").userData.talks.push({ f0, f1, v: true }); };
+  // Lip sync from the voice's own word times: the span takes every word that STARTS inside it and runs to that word's end, so a
+  // long last word is not cut off and the next speaker's words are never mouthed.
+  const talk = (p: THREE.Object3D, f0: number, f1: number) => {
+    kit.marks.push(kit.num(f0, "talk"));
+    const v = said.filter((x) => x.start * FPS >= f0 - 1 && x.start * FPS < f1);
+    isActor(p, "talk").userData.talks.push({ f0, f1: Math.max(f1, ...v.map((x) => Math.ceil(x.end * FPS) + 1)), v });
+  };
   const walk = (p: THREE.Object3D, f0: number, f1: number, to: V3, { run = false }: { run?: boolean } = {}) => {
     const g = isActor(p, "walk");
     const dest = new THREE.Vector3(...to);
@@ -533,7 +613,7 @@ export function makeDrama({ scenes, words }: Parameters<typeof makeWorld>[0]) {
       const need = pxHigh / (2 * Math.tan((FOV / 2) * (P / 180)) * Math.max(0.5, cam.position.distanceTo(p))) / 100; // the picture's pixels per centimetre there
       const px = [2, 4, 8, 13].find((x) => x >= need * 0.9) ?? 13;
       c.material.color.copy(tint);
-      const key = JSON.stringify(state) + px;
+      const key = JSON.stringify([state, g.userData.face]) + px;
       if (key === g.userData.painted) continue;
       g.userData.painted = key;
       const [cw, ch] = [Math.round((x1 - x0) * px), Math.round((y1 - y0) * px)];
@@ -552,13 +632,76 @@ export function makeDrama({ scenes, words }: Parameters<typeof makeWorld>[0]) {
       k.setTransform(1, 0, 0, 1, 0, 0);
       k.clearRect(0, 0, cw, ch);
       k.setTransform(px, 0, 0, -px, -x0 * px, y1 * px);
-      paintPerson(k, look, state);
+      const fc = g.userData.face;
+      paintPerson(k, look, !fc || state.away ? state : { ...state, face: { paint: (q, skin) => paintFeeling(q, look, skin, { ...fc, talk: state.talk, gaze: state.gaze }), around: (q) => paintAround(q, look, fc), nod: (CARRIES[fc.feeling]?.nod ?? 0) + (state.talk ?? 0) * 0.02 + (fc.feeling === "laugh" ? 0.035 * Math.sin(fc.beat * 0.9) : 0), squash: squashOf(fc.take) } });
       c.material.map!.needsUpdate = true;
     }
   };
+  // People inside the furniture (user, 2026-12-12: "why does the character go through the world objects?"): every 5 frames,
+  // each standing person's feet and legs (0.3 m square, 0.12–1.1 m up) against every solid thing that isn't theirs.
+  const collisions = (cam: THREE.PerspectiveCamera): string[] => {
+    const out: string[] = [], seen = new Set<string>();
+    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    const mine = new Set<THREE.Object3D>();
+    for (const g of cast) g.traverse((o) => void mine.add(o));
+    const solid: THREE.Mesh[] = [];
+    root.traverse((o) => { if (o instanceof THREE.Mesh && !mine.has(o) && !o.userData.noRay && !o.userData.card) solid.push(o); });
+    const sceneAt = (f: number) => Math.max(1, scenes.filter((_, i) => kit.start(i + 1) <= f).length);
+    const nameOf = (o: THREE.Object3D | null, b: THREE.Box3): string => !o || o.name in places ? `the thing ${(b.max.x - b.min.x).toFixed(1)} m wide and ${b.max.y.toFixed(1)} m high at x ${((b.min.x + b.max.x) / 2 % APART).toFixed(1)}, z ${((b.min.z + b.max.z) / 2).toFixed(1)}` : o.name && o.name !== "actor" ? `the ${o.name}` : nameOf(o.parent, b);
+    const box = new THREE.Box3(), legs = new THREE.Box3(), p = new THREE.Vector3();
+    for (let f = 0; f < world.total; f += 5) {
+      world.pose(f);
+      world.placeCam(cam, f);
+      root.updateMatrixWorld(true);
+      for (const g of cast) {
+        if (!shown(g) || (during(g.userData.bases, f)?.v ?? g.userData.base) !== "stand") continue;
+        g.getWorldPosition(p);
+        if (Math.abs(p.x - cam.position.x) > APART / 2) continue; // only the place on screen, so the scene is right
+        legs.min.set(p.x - 0.15, p.y + 0.12, p.z - 0.15);
+        legs.max.set(p.x + 0.15, p.y + 1.1, p.z + 0.15);
+        for (const m of solid) {
+          if (!shown(m)) continue;
+          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+          box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+          if (box.max.y - box.min.y < 0.04 || box.max.x - box.min.x > 8 || box.max.z - box.min.z > 8 || !box.intersectsBox(legs)) continue; // floors, rugs, the sky
+          const what = nameOf(m.parent, box), key = g.uuid + what;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const { age = "adult", hair, top } = g.userData.look;
+          out.push(`scene ${sceneAt(f)} (frame ${f}): the ${age} with ${hair ?? ""} hair and the ${top ?? ""} at x ${(p.x % APART).toFixed(1)}, z ${p.z.toFixed(1)} ${during(g.userData.walks, f) ? "walks through" : "stands inside"} ${what}; move them, or their walk, around it, 0.25 m clear of it`);
+        }
+      }
+    }
+    return out.slice(0, 12);
+  };
+  // The barangay look (user, 2026-12-12): no shot with a big empty floor under the people, like the reference reel.
+  const framing = (cam: THREE.PerspectiveCamera): string[] => {
+    if (!LOOK.clean) return [];
+    const out: string[] = [], seen = new Set<unknown>(), p = new THREE.Vector3();
+    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    for (let f = 0; f < world.total; f += 15) {
+      world.pose(f);
+      const { shot } = world.placeCam(cam, f);
+      root.updateMatrixWorld(true);
+      cam.updateMatrixWorld(true);
+      let low = Infinity;
+      for (const g of cast) {
+        if (!shown(g)) continue;
+        g.getWorldPosition(p);
+        if (Math.abs(p.x - cam.position.x) > APART / 2) continue;
+        p.project(cam);
+        if (Math.abs(p.x) < 1 && p.z < 1) low = Math.min(low, p.y);
+      }
+      const floor = (low + 1) / 2; // how much of the picture is under the lowest feet
+      if (low === Infinity || low < -1 || floor <= 0.25 || seen.has(shot)) continue;
+      seen.add(shot);
+      out.push(`scene ${Math.max(1, scenes.filter((_, i) => kit.start(i + 1) <= f).length)} (frame ${f}): empty ground fills ${Math.round(floor * 100)}% of the picture under the people's feet; aim this shot higher (at their chests or heads) or go closer, so their feet sit in the bottom quarter, or below the frame`);
+    }
+    return out.slice(0, 8);
+  };
   const api = { ...w, prop, place, spot, time, actor, mood, face, act, talk, walk, carry, head, letter };
   for (const k of ["person", "ground", "tunnel", "pit", "holey", "hold", "debris", "sparks"]) delete (api as Record<string, unknown>)[k]; // the how-to kit's own
-  return { ...world, ready: () => { world.ready(); framed = true; }, api, aim, timeAt, root, fps: FPS };
+  return { ...world, ready: () => { acting(); world.ready(); framed = true; }, check: (cam: THREE.PerspectiveCamera) => [...world.check(cam), ...collisions(cam), ...framing(cam)], api, aim, timeAt, root, fps: FPS };
 }
 export type Drama = ReturnType<typeof makeDrama>;
 export type { World };

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Who } from "../remotion/cast.ts";
 import type { Feeling } from "../remotion/faces.ts";
+import { SETTINGS, type SettingName } from "../remotion/settings.ts";
 import { dir, list, readJson, writeJson } from "./project.ts";
 
 // What changes from one "how to build" video to the next (user, 2026-12-11: "why does every intro uses the same money eyes?
@@ -33,8 +34,11 @@ export const OPENINGS: { mood: Feeling; say: string }[] = [
   { mood: "greedy", say: "face to face with another person, seen from the side, the money passing from one to the other" },
 ];
 
-export type Looks = { you: Person; villain: Person; opening: (typeof OPENINGS)[number] };
-export const looksAt = (n: number): Looks => ({ you: YOUS[n % YOUS.length], villain: VILLAINS[n % VILLAINS.length], opening: OPENINGS[n % OPENINGS.length] });
+// Where it happens (user, 2026-12-15: "different for each video… desert or snow"): its own sky, land, ground and weather.
+const PLACES = Object.keys(SETTINGS) as SettingName[];
+export type Looks = { you: Person; villain: Person; opening: (typeof OPENINGS)[number]; setting?: SettingName }; // no setting: made before 2026-12-15
+export const looksAt = (n: number): Looks => ({ you: YOUS[n % YOUS.length], villain: VILLAINS[n % VILLAINS.length], opening: OPENINGS[n % OPENINGS.length], setting: PLACES[n % PLACES.length] });
+export const settingSay = (l?: Looks) => (l?.setting ? SETTINGS[l.setting].say : "a dark place at night");
 const file = (id: string) => dir(id, "looks.json");
 export const looksOf = (id: string): Looks | undefined => (existsSync(file(id)) ? readJson<Looks>(file(id)) : undefined);
 // Picked once, when the script is first written, and kept through every redo.

@@ -8,6 +8,11 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 // The Pinoy drama look (layout "drama", remotion/drama.ts): painted surfaces in three flat tones, ink lines on every edge,
 // and a time of day that sets the sky, the sun and how the people are tinted.
 
+// The barangay episodes' clean look (user, 2026-12-12, after the "Dito sa Barangay Namin" reel): crisp navy ink, the drawn
+// lines of every surface without the dusty smudges, brighter paints (CLEAN), clouds, the "baryo" times. A flat first try
+// was "lifeless": the reel's life is in its lines and colours. shortcut: one flag for the whole tab, set by World.tsx before a world is
+// built; fine while a tab renders one video, upgrade to a per-world option if two looks ever share a tab.
+export const LOOK = { clean: false };
 const rand = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 type Ctx = CanvasRenderingContext2D;
 const N = 512;
@@ -15,6 +20,7 @@ const N = 512;
 // ---- painted surfaces: each tile is drawn on white in soft darks and lights, then tinted ----
 type Kind = { size: number; grain?: boolean; own?: boolean; draw: (g: Ctx, r: () => number) => void };
 const blot = (g: Ctx, r: () => number, n: number, dark = 0.07, light = 0.1) => {
+  if (LOOK.clean) { for (let i = 0; i < n * 4; i++) r(); return; } // same lines after it either way
   [dark, light] = [dark * 0.5, light * 0.6];
   for (let i = 0; i < n; i++) {
     const [x, y, a, b] = [r() * N, r() * N, 40 + r() * 110, 24 + r() * 70];
@@ -48,6 +54,12 @@ const KINDS: Record<string, Kind> = {
   cloth: { size: 0.8, draw: (g, r) => { blot(g, r, 8, 0.05, 0.08); strokes(g, r, 10, 80, 5, "rgba(40,25,15,.13)", 1.4); } },
   leaf: { size: 0.6, draw: (g, r) => { blot(g, r, 14, 0.16, 0.16); strokes(g, r, 30, 30, 5, "rgba(20,45,10,.28)", 0.8); } },
 };
+// The clean look's paints: brighter, so each thing keeps its colour under the night light.
+const CLEAN: Record<string, string> = {
+  greenwall: "#7fd39c", pinkwall: "#f79a8e", yellowwall: "#ffd65e", bluewall: "#6fbdf0", hollowblock: "#dcd5c8", plaster: "#f6e6c0", whitewall: "#f6f2e8", concrete: "#d2cdc2",
+  pavement: "#c2bcb2", road: "#a8a39b", asphalt: "#a8a39b", yero: "#3fb0c2", roof: "#e65a3a", greenroof: "#4fa86e", planks: "#efcf98", wood: "#e8bf85", darkwood: "#b07a4c",
+  timber: "#d8a46a", plywood: "#f2d6a2", greenpaint: "#3fbf88", dirt: "#d8b07c", grass: "#8fd060", brick: "#e0704a", stone: "#d6d0c6", rock: "#a8a298", leaf: "#4fb058",
+};
 // Every material name the kits use, as [kind, colour]; "#rrggbb" is plain paint.
 export const TOON: Record<string, [keyof typeof KINDS, string]> = {
   wood: ["planks", "#b57a45"], darkwood: ["planks", "#6b4228"], planks: ["planks", "#b57a45"], timber: ["planks", "#8a6038"], plywood: ["planks", "#dcae72"], oak: ["planks", "#b98449"], bamboo: ["planks", "#d6b468"],
@@ -61,7 +73,8 @@ export const TOON: Record<string, [keyof typeof KINDS, string]> = {
 };
 const tiles = new Map<string, THREE.Texture>();
 function tile(kind: string) {
-  let t = tiles.get(kind);
+  const key = kind + LOOK.clean;
+  let t = tiles.get(key);
   if (!t) {
     const c = Object.assign(document.createElement("canvas"), { width: N, height: N });
     const g = c.getContext("2d")!;
@@ -73,7 +86,7 @@ function tile(kind: string) {
     t.repeat.setScalar(1 / KINDS[kind].size); // the shapes' uvs are in metres
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
-    tiles.set(kind, t);
+    tiles.set(key, t);
   }
   return t;
 }
@@ -90,7 +103,7 @@ export const tones = () => {
 export function toonSurface(name: string, shade = 1): THREE.MeshToonMaterial | null {
   const [kind, tint] = TOON[name] ?? (/^#[0-9a-f]{6}$/i.test(name) ? ["plain", name] : []);
   if (!kind) return null;
-  const m = new THREE.MeshToonMaterial({ map: typeof document === "undefined" ? null : tile(kind), gradientMap: tones(), color: new THREE.Color(tint).multiplyScalar(shade) });
+  const m = new THREE.MeshToonMaterial({ map: typeof document === "undefined" ? null : tile(kind), gradientMap: tones(), color: new THREE.Color((LOOK.clean && CLEAN[name]) || tint).multiplyScalar(shade) });
   m.userData.grain = !!KINDS[kind].grain;
   return m;
 }
@@ -109,6 +122,10 @@ export const TIMES: Record<string, Time> = {
   loob_gabi: { about: "evening inside a home, dim and warm; add a lamp", sky: ["#3a2c28", "#4a3830", "#3a2a24"], sun: ["#ffb872", 1.05], fill: ["#a9826a", "#5b443a", 1.0], tint: "#e6c4a4", dir: [0.4, 1, 0.8], fog: [20, 60], vig: 0.7, pane: "#27304d" },
   puti: { about: "cold white light inside a hospital or office", sky: ["#c9d6d6", "#d9e2de", "#c8d2ce"], sun: ["#eef6f4", 1.7], fill: ["#dbe8e6", "#97a29e", 1.5], tint: "#f2f6f4", dir: [0.3, 1, 0.9], fog: [30, 90], sat: 0.85 },
   lungkot: { about: "the sad part, in or out: dark brown, little colour, the people still clear", sky: ["#2c2824", "#443b32", "#38302a"], sun: ["#e6c09a", 1.35], fill: ["#a8937a", "#5c4c40", 1.3], tint: "#e6caae", dir: [-0.3, 0.8, 1], fog: [14, 50], sat: 0.82, vig: 0.7, pane: "#8d8873" },
+  baryo_gabi: { about: "the barangay street at night: a deep blue sky, but the street lit warm-white by its lamps and windows so every colour shows; add street lamps", sky: ["#2c3290", "#4a55b0", "#8c8fcf"], sun: ["#fff3e0", 2.4], fill: ["#f1ecff", "#a39486", 1.9], tint: "#ffffff", dir: [0.6, 0.9, 0.7], fog: [34, 120], sat: 1.32, vig: 0, pane: "#ffcf7a" },
+  baryo_brownout: { about: "the barangay at night in a brownout: the same street dimmer and cooler, every window dark, colours still clear", sky: ["#1f2470", "#343d8f", "#646aae"], sun: ["#efe8f2", 1.9], fill: ["#ddd6ea", "#7d7268", 1.65], tint: "#f4f1f8", dir: [0.6, 0.9, 0.7], fog: [28, 105], sat: 1.28, vig: 0, pane: "#262a5c" },
+  baryo_araw: { about: "the barangay street on a clear sunny day: clean bright colours", sky: ["#76c0f0", "#b4def6", "#e6f3fa"], sun: ["#fff4dc", 2.6], fill: ["#e6f0ff", "#9a8f80", 1.5], tint: "#ffffff", dir: [-0.7, 0.9, 0.7], fog: [30, 110], sat: 1.12, vig: 0 },
+  baryo_hapon: { about: "the barangay street at sunset: clean orange and pink sky", sky: ["#f08a5c", "#f7b77e", "#fbd9a8"], sun: ["#ffc994", 2.5], fill: ["#f6d2b6", "#7d6276", 1.35], tint: "#fff0e2", dir: [-1, 0.55, 0.6], fog: [24, 95], sat: 1.1, vig: 0 },
   alaala: { about: "a memory: warm faded film with dark corners", sky: ["#d8bd80", "#ecd59c", "#e8c987"], sun: ["#ffe0a2", 2.3], fill: ["#f4dcaa", "#a88058", 1.6], tint: "#ffefcf", dir: [-0.3, 0.75, 1], fog: [20, 80], sat: 0.88, vig: 0.65, film: true },
 };
 
@@ -124,9 +141,9 @@ class Ink extends Pass {
     super();
     this.target = new THREE.WebGLRenderTarget(w, h, { depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, tN: { value: this.target.texture }, tD: { value: this.target.depthTexture }, px: { value: new THREE.Vector2(1 / w, 1 / h) }, thick: { value: (w / 1080) * 1.5 }, near: { value: cam.near }, far: { value: cam.far }, gone: { value: 60 } },
+      uniforms: { tDiffuse: { value: null }, tN: { value: this.target.texture }, tD: { value: this.target.depthTexture }, px: { value: new THREE.Vector2(1 / w, 1 / h) }, thick: { value: (w / 1080) * (LOOK.clean ? 1.35 : 1.5) }, strength: { value: LOOK.clean ? 0.95 : 0.88 }, navy: { value: LOOK.clean ? 1 : 0 }, near: { value: cam.near }, far: { value: cam.far }, gone: { value: 60 } },
       vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: `uniform sampler2D tDiffuse, tN, tD; uniform vec2 px; uniform float thick, near, far, gone; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse, tN, tD; uniform vec2 px; uniform float thick, strength, navy, near, far, gone; varying vec2 vUv;
         float z(vec2 o){ float d = texture2D(tD, vUv + o * px * thick).r; return 1.0 / (near * far / (far - d * (far - near))); } // 1/distance: straight on any flat surface
         vec3 n(vec2 o){ return texture2D(tN, vUv + o * px * thick).xyz * 2.0 - 1.0; }
         void main(){
@@ -136,7 +153,7 @@ class Ink extends Pass {
           vec3 a = n(vec2(1.0, 0.0)) - n(vec2(-1.0, 0.0)), b = n(vec2(0.0, 1.0)) - n(vec2(0.0, -1.0));
           float e = max(smoothstep(0.012, 0.05, bend), smoothstep(0.35, 0.8, sqrt(dot(a, a) + dot(b, b))));
           e *= (1.0 - smoothstep(gone * 0.35, gone, 1.0 / m)) * texture2D(tN, vUv).a; // far things keep softer lines, people cover them
-          gl_FragColor = vec4(mix(c.rgb, c.rgb * 0.12 + vec3(0.006, 0.003, 0.002), e * 0.88), 1.0);
+          gl_FragColor = vec4(mix(c.rgb, mix(c.rgb * 0.12 + vec3(0.006, 0.003, 0.002), vec3(0.09, 0.08, 0.22), navy), e * strength), 1.0);
         }`,
     });
     this.quad = new FullScreenQuad(this.mat);
@@ -196,12 +213,17 @@ const FINISH = {
 };
 
 function skyOf(t: Time) {
-  const c = Object.assign(document.createElement("canvas"), { width: 8, height: 512 });
+  const c = Object.assign(document.createElement("canvas"), { width: LOOK.clean ? 512 : 8, height: 512 });
   const g = c.getContext("2d")!;
   const q = g.createLinearGradient(0, 0, 0, 512);
   t.sky.forEach((x, i) => q.addColorStop(i / 2, x));
   g.fillStyle = q;
-  g.fillRect(0, 0, 8, 512);
+  g.fillRect(0, 0, c.width, 512);
+  if (LOOK.clean) { // soft clouds, like the reference's sky
+    const r = rand(7);
+    g.fillStyle = "rgba(235,235,255,0.22)";
+    for (let i = 0; i < 7; i++) { const [x, y] = [r() * 512, 60 + r() * 230]; for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(x + k * 26 - 40, y + (k % 2) * 6, 34 + r() * 20, 11 + r() * 5, 0, 0, 7); g.fill(); } }
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;

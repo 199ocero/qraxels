@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Job } from "../office.ts";
-import { pickLooks } from "../howto-looks.ts";
-import { ROOT, dir, isShort, isStory, isWorld, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
-import { BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, DramaScript, DRAMA_SECTIONS, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
+import { pickLooks, settingSay } from "../howto-looks.ts";
+import { ROOT, dir, isShort, isStory, isToon, isWorld, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
+import { BARANGAY_SECTIONS, BarangayScript, BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, DramaScript, DRAMA_SECTIONS, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { rand, seedOf } from "../../remotion/mono.ts";
 
@@ -204,30 +204,45 @@ export function howtoIssues(beats: { section?: string; narration: string }[]): s
   return [...out, ...(sloppy(beats.map((b) => b.narration).join(" ")).length ? [`use plain everyday words instead of: ${sloppy(beats.map((b) => b.narration).join(" ")).join(", ")}`] : []), ...(quietTags(beats.map((b) => b.narration).join(" ")).length ? ["voice directions must be loud and lively, never low or quiet"] : [])];
 }
 
-// The tear-jerker formula, measured on the user's reference video (2026-12-11, "ai pinoy drama"): a first-person confession, one
-// line said again and again that means something else at the end, small moments instead of feelings, the truth found too late,
-// and a few seconds without a word to cry in.
-export const DRAMA_HOOK_WORDS = 24; // ~11 s
+// The "In this town" formula (2026-12-12), measured on a viral reel the user gave (178 s, 590 words): the hook opens
+// "In this town," on one funny habit; funny setup that plants callbacks; a secret goal counted out loud; doubt; the twist;
+// the truth they left behind; and a payoff where every early detail comes back.
+export const DRAMA_HOOK_WORDS = 20; // ~6 s at the roblox_rant voice's 3.2 words/s
 const plain = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim()} `;
+// an English voice can't say these: "Nanay" came out as "na nay" (2026-12-11)
+const tagalogIssues = (all: string) => {
+  const tagalog = plain(all).match(/ (nanay|nay|inay|tatay|tay|itay|anak|kuya|lola|lolo|aling|mang|po|opo|ako|ko|ang|ng|mga|ulam|baon|tutong|yaya|kapitan|tsismis)(?= )/g) ?? [];
+  return tagalog.length ? [`the voice is English and says Tagalog words wrong; say it in plain English (found: ${[...new Set(tagalog.map((x) => x.trim()))].join(", ")})`] : [];
+};
+// Barangay episodes (2026-12-12, after the user's reference "Dito sa Barangay Namin – Ang Brownout"): opens "In our barangay,",
+// one everyday event, the neighbors' quirks, and a punchline.
+export const BARANGAY_HOOK_WORDS = 22;
+export function barangayIssues({ beats }: { beats: { narration: string }[] }): string[] {
+  const all = beats.map((b) => b.narration).join(" ");
+  const out = tagalogIssues(all);
+  if (/\[/.test(all)) out.push("no [voice directions]: write only what is said");
+  if (!plain(beats[0]?.narration ?? "").startsWith(" in our barangay ")) out.push('the hook starts with the exact words "In our barangay,"');
+  if (spoken(beats[0]?.narration ?? "") > BARANGAY_HOOK_WORDS) out.push(`the hook is ${spoken(beats[0].narration)} words; cut it to ${BARANGAY_HOOK_WORDS} or fewer`);
+  return out;
+}
 export function dramaIssues({ beats, refrain }: { beats: { section?: string; narration: string; silence?: number }[]; refrain?: string }): string[] {
   const out: string[] = [];
   const all = beats.map((b) => b.narration).join(" ");
   if (/\[/.test(all)) out.push("no [voice directions]: write only what is said; the voice finds the feeling itself");
   if (spoken(beats[0]?.narration ?? "") > DRAMA_HOOK_WORDS) out.push(`the hook is ${spoken(beats[0].narration)} words; cut it to ${DRAMA_HOOK_WORDS} or fewer`);
-  if (!/ (i|my|me|we|our) /.test(plain(beats[0]?.narration ?? ""))) out.push("the hook is the storyteller's own confession, so it says \"I\" or \"my\"");
-  // an English voice can't say these: "Nanay" came out as "na nay" (2026-12-11)
-  const tagalog = plain(all).match(/ (nanay|nay|inay|tatay|tay|itay|anak|kuya|lola|lolo|po|opo|ako|ko|ang|ng|mga|ulam|baon|tutong|yaya)(?= )/g) ?? [];
-  if (tagalog.length) out.push(`the voice is English and says Tagalog words wrong; say it in plain English (found: ${[...new Set(tagalog.map((x) => x.trim()))].join(", ")})`);
+  if (!plain(beats[0]?.narration ?? "").startsWith(" in this town ")) out.push('the hook starts with the exact words "In this town,"');
+  if (!/ (i|my|me|we|our) /.test(plain(beats[0]?.narration ?? ""))) out.push("the hook is the storyteller's own story, so it says \"I\" or \"my\"");
+  out.push(...tagalogIssues(all));
   const line = refrain && plain(refrain);
-  if (!line) out.push("give the refrain: the short line that comes back");
+  if (!line) out.push("give the refrain: the callback, the short line or thing that comes back");
   else {
     const said = beats.map((b) => plain(b.narration).split(line).length - 1);
     const n = said.reduce((a, b) => a + b, 0);
-    if (n < 3 || n > 5) out.push(`the refrain "${refrain}" is said ${n} times word for word; say it 3 to 5 times`);
-    else if (said.findLastIndex((x) => x > 0) < beats.length / 2) out.push("the refrain must come back in the second half, where it means something else");
+    if (n < 3 || n > 6) out.push(`the refrain "${refrain}" is said ${n} times word for word; say it 3 to 6 times`);
+    else if (said.findLastIndex((x) => x > 0) < beats.length - 2) out.push("the refrain must come back in the last two beats, in the payoff");
   }
   const quiet = beats.map((b) => b.silence ?? 0);
-  if (Math.max(...quiet) < 3) out.push('one beat needs "silence" of 3 to 5 seconds after its words, right after the truth lands, so people have time to cry');
+  if (Math.max(...quiet) < 3) out.push('one beat needs "silence" of 3 to 5 seconds after its words, right after the truth lands, so it can sink in');
   if (quiet.reduce((a, b) => a + b, 0) > 12) out.push("the silences add up to more than 12 seconds; keep the one or two that matter");
   return out;
 }
@@ -239,12 +254,12 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const n = pastMono(state, "state.json").length;
   const angle = state.layout === "built" ? BUILT_ANGLES[n % BUILT_ANGLES.length] : ANGLES[n % ANGLES.length];
   // Long videos are paced by their chapters instead of one section wave.
-  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : state.layout === "drama" ? [DramaScript, DRAMA_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
+  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : state.layout === "drama" ? [DramaScript, DRAMA_SECTIONS] : state.layout === "barangay" ? [BarangayScript, BARANGAY_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
   // Shorts are made-up swap stories (2026-12-08): no research, no fact check.
   const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
   const looks = state.layout === "howto" ? pickLooks(state.id) : undefined;
   const opened = looks ? past.slice(-5).map((p) => `- ${p.beats[0].visual_idea}`).join("\n") : "";
-  const fresh: Record<string, string> = looks ? { you: looks.you.say, villain: looks.villain.say, opening: `${looks.opening.say}. Your face: ${looks.opening.mood}`, opened: opened || "- none yet" } : {};
+  const fresh: Record<string, string> = looks ? { you: looks.you.say, villain: looks.villain.say, opening: `${looks.opening.say}. Your face: ${looks.opening.mood}`, opened: opened || "- none yet", setting: settingSay(looks) } : {};
   const write = (fix?: string) =>
     runClaude({
       model: OPUS,
@@ -278,6 +293,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
         if (state.layout === "howto" && !x.steps) ctx.addIssue({ code: "custom", path: ["steps"], message: "write the build as 4–8 plain steps for the post's description" });
         if (state.layout === "howto") [...howtoIssues(x.beats), ...placeIssues(x.beats)].forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
+        if (state.layout === "barangay") barangayIssues(x).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (state.layout === "drama") dramaIssues(x).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (order && !fullWave(x.beats.map((b) => b.section), order)) ctx.addIssue({ code: "custom", path: ["beats"], message: `tag every beat with a section; use all of ${order.join(" → ")} in that order, ending on ${order.at(-1)}` });
       }),
@@ -288,7 +304,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   rmSync(dir(state.id, "factcheck.json"), { force: true });
   let checked = "";
   // The calm styles state facts from memory: check each flagged claim on the web; a wrong one goes back to Sky once.
-  if (state.layout !== "mono" && state.layout !== "drama" && !isShort(state.layout) && s.flagged_claims.length) {
+  if (state.layout !== "mono" && !isToon(state.layout) && !isShort(state.layout) && s.flagged_claims.length) {
     try {
       let fc = await factCheck(state.topic, s, activity, signal);
       const wrong = fc.claims.filter((c) => c.verdict === "wrong");
@@ -367,7 +383,7 @@ export function writeScript(id: string, s: Script): number {
   // Measured speaking rates: Shorts ~3.1 words/s (nickel, RBA videos at SHORT_TEMPO 1.15), the calm styles ~2.25 with their pauses.
   const layout = load(id).layout;
   const silent = s.beats.reduce((t, b) => t + (b.silence ?? 0), 0);
-  const secs = Math.round(words / (layout === "mono" ? 2.5 : isShort(layout) ? 3.1 : layout === "drama" ? 2.4 : 2.25) + silent);
+  const secs = Math.round(words / (layout === "mono" ? 2.5 : isShort(layout) ? 3.1 : layout === "drama" ? 3.2 : layout === "barangay" ? 3.3 : 2.25) + silent);
   writeFileSync(
     dir(id, "script.md"),
     [
@@ -379,7 +395,7 @@ export function writeScript(id: string, s: Script): number {
       ...(s.pinned_comment ? [`Pinned comment: ${s.pinned_comment}`, ""] : []),
       ...s.beats.flatMap((b, i) => [
         ...(b.chapter && b.chapter !== s.beats[i - 1]?.chapter ? [`## ${chaptersOf(s).indexOf(b.chapter) + 1}. ${b.chapter}`, ""] : []),
-        `${i + 1}. ${b.section ? `[${b.section}] ` : ""}${b.narration}`,
+        `${i + 1}. ${b.section ? `[${b.section}] ` : ""}${b.narration}${b.silence ? ` (${b.silence}s without a word)` : ""}`,
         `   on screen: ${b.visual_idea}`,
         "",
       ]),
@@ -594,7 +610,7 @@ export const worldScenes: Job = async ({ state, note }) => {
     })),
   });
   // a drama breathes between its moments and goes silent where the script says; set after the parse, whose limit is 1.5 s
-  if (state.layout === "drama") plan.scenes.forEach((x, i) => (x.pause_after = s.beats[i].silence || 0.35));
+  if (isToon(state.layout)) plan.scenes.forEach((x, i) => (x.pause_after = s.beats[i].silence || 0.35));
   else plan.scenes[0].headline = titleLines(s.title); // after the parse: the 24-letter limit is the swap Shorts' one-line headline
   writeJson(dir(state.id, "scenes.json"), plan);
   rmSync(dir(state.id, "draw"), { recursive: true, force: true });

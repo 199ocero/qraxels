@@ -23,7 +23,7 @@ const OTHERS: Painted[] = [
   { skin: "light", hair: "long", top: "shirt", color: "#6aa05a", bottom: "#5b4a3a" },
 ];
 export const ACTS = ["stand", "carry", "hold", "push", "work", "drill", "cheer", "shock", "point", "give"] as const;
-type ActName = (typeof ACTS)[number];
+export type ActName = (typeof ACTS)[number];
 const FEEL: Record<string, Feeling> = { worried: "nervous", sob: "cry", sick: "tired", shy: "smile" }; // the drama's names for a feeling
 export type Who = Omit<Painted, "outfit"> & { who?: string; outfit?: (typeof OUTFITS)[number] | "glasses"; mood?: string };
 type Act = { f0: number; f1: number; pose: ActName; step?: (f: number) => number; run?: boolean };
@@ -34,7 +34,7 @@ const K = 1.02 / 100; // metres a painted centimetre is in the world: an adult s
 const [X0, X1, Y0, OVER] = [-76, 76, -8, 44]; // the painting's edges: left, right, under the feet, over the head
 export const YAW: Record<string, number> = { right: -0.5, left: Math.PI + 0.5, camera: -Math.PI / 2, away: Math.PI / 2 };
 
-function armsOf(pose: ActName, look: Painted, side: boolean, f: number, seed: number): Arm[] {
+export function armsOf(pose: ActName, look: Painted, side: boolean, f: number, seed: number): Arm[] {
   const { neck, hip, r, head, w } = frameOf(look);
   const chest = neck - (neck - hip) * 0.45;
   const wob = Math.sin((f + seed) * 0.22) * 1.5;

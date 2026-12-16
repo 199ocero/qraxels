@@ -1,3 +1,4 @@
+import { LOOK } from "./toon.ts";
 // The Pinoy drama cast (layout "drama"): flat drawn people with a big round head, dot eyes, a thick ink outline and
 // stick arms and legs, painted on a canvas (remotion/drama.ts stands them up in the 3D place). Units are centimetres,
 // x to the right, y up from the floor; `turn` -1 to 1 is how far they face left or right.
@@ -5,7 +6,7 @@
 type Ctx = CanvasRenderingContext2D;
 type P = [number, number];
 export const INK = "#1c1310";
-export const SKINS = { morena: "#a9673a", kayumanggi: "#b8763f", light: "#d19a64", dark: "#8a5230" } as const;
+export const SKINS = { morena: "#a9673a", kayumanggi: "#b8763f", light: "#d19a64", dark: "#8a5230", fair: "#f6d3ae", tan: "#e9bb8c" } as const; // fair, tan: the barangay episodes' brighter cartoon skins
 export const HAIRS = ["short", "tuft", "side", "curly", "bald", "bun", "bob", "long", "pony"] as const;
 export const TOPS = ["shirt", "polo", "uniform", "duster", "sando", "toga", "gown", "coat", "jacket", "dress"] as const;
 export const HATS = ["gradcap", "cap", "salakot", "veil"] as const;
@@ -24,7 +25,7 @@ export type Look = {
 // Everything that changes from frame to frame.
 // arms: [back, front] hands as [x, y, bend], for people who reach past the poses (remotion/cast.ts); over: in front of the body.
 // face: a bigger one drawn instead of the mood's, with what flies round the head, how far it nods and its squash (remotion/faces.ts).
-export type State = { face?: { paint: (g: Ctx, skin: string) => void; around: (g: Ctx) => void; nod: number; squash: number }; turn: number; away?: boolean; mood: Mood; pose: (typeof POSES)[number]; from?: (typeof POSES)[number]; k?: number; base?: Base; step?: number; beat?: number; talk?: number; arms?: [number, number, number][]; over?: boolean; blink?: boolean; tear?: number; look?: number };
+export type State = { face?: { paint: (g: Ctx, skin: string) => void; around: (g: Ctx) => void; nod: number; squash: number }; turn: number; away?: boolean; mood: Mood; pose: (typeof POSES)[number]; from?: (typeof POSES)[number]; k?: number; base?: Base; step?: number; beat?: number; talk?: number; arms?: [number, number, number][]; over?: boolean; blink?: boolean; tear?: number; look?: number; gaze?: [number, number] }; // gaze: where the eyes look, -1..1 (x right, y up)
 
 // Where the parts are for that age.
 export function frameOf(look: Look) {
@@ -246,9 +247,9 @@ function paintHead(g: Ctx, look: Look, s: State, skin: string, t: number, X: num
   const ring = (k = 1, sx = 1.04): P[] => Array.from({ length: 22 }, (_, i) => { const a = (i / 22) * Math.PI * 2; const q = r * k * (1 + 0.012 * Math.sin(a * 3 + 1) + 0.008 * Math.sin(a * 5)); return [Math.cos(a) * q * sx, y0 + Math.sin(a) * q]; });
   curve(g, ring(), true);
   const q = g.createRadialGradient(r * 0.25, y0 + r * 0.25, r * 0.2, 0, y0, r * 1.15);
-  q.addColorStop(0, shade(skin, s.mood === "sick" ? 1.02 : 1.1));
+  q.addColorStop(0, shade(skin, s.mood === "sick" ? 1.02 : LOOK.clean ? 1.04 : 1.1));
   q.addColorStop(0.65, skin);
-  q.addColorStop(1, shade(skin, 0.74));
+  q.addColorStop(1, shade(skin, LOOK.clean ? 0.9 : 0.74)); // the clean look is painted flatter
   fill(g, q);
   ink(g, X * 1.25);
   if (!s.away) {
@@ -313,13 +314,14 @@ function paintFace(g: Ctx, look: Look, s: State, t: number, skin: string) {
       if (m === "shock") { g.beginPath(); g.ellipse(x, ey, r * 0.19, r * 0.23, 0, 0, 7); fill(g, "#fbf6e8"); ink(g, L); }
       const lid = m === "tired" || m === "sick" || m === "shy" || m === "angry";
       g.save();
-      if (lid) { g.beginPath(); g.rect(x - r, ey - r, r * 2, r * 1.05); g.clip(); }
+      if (lid) { g.beginPath(); g.rect(x - r, ey - r, r * 2, r * (1.05 + Math.max(0, s.gaze?.[1] ?? 0) * 0.1)); g.clip(); }
       g.beginPath();
-      g.ellipse(x, ey - (m === "shy" ? r * 0.05 : 0), ex, eh, 0, 0, 7);
+      const [gx, gy] = [(s.gaze?.[0] ?? 0) * r * 0.06, (s.gaze?.[1] ?? 0) * r * 0.06];
+      g.ellipse(x + gx, ey + gy - (m === "shy" ? r * 0.05 : 0), ex, eh, 0, 0, 7);
       fill(g, INK);
       g.restore();
       g.beginPath();
-      g.arc(x + r * 0.03, ey + r * (lid ? -0.01 : 0.055), r * 0.028, 0, 7);
+      g.arc(x + gx + r * 0.03, ey + gy + r * (lid ? -0.01 : 0.055), r * 0.028, 0, 7);
       fill(g, m === "cry" ? "#ffffff" : "rgba(255,255,255,.55)");
       if (lid) { // a heavy lid
         const tilt = m === "angry" ? -o * 0.06 : o * 0.03;

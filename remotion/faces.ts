@@ -17,12 +17,12 @@ export const CARRIES: Partial<Record<Feeling, { nod?: number; shake?: boolean }>
   nervous: { shake: true }, sad: { nod: -0.12, shake: true }, cry: { nod: 0.08, shake: true }, angry: { nod: -0.07 }, furious: { nod: -0.06, shake: true }, confused: { nod: 0.07, shake: true }, tired: { nod: -0.1 }, asleep: { nod: -0.16, shake: true }, happy: { nod: 0.04 },
 };
 // take: 0 to 1 through the squash and stretch as the feeling arrives; beat: frames, for what keeps moving.
-export type Face = { feeling: Feeling; take: number; beat: number; blink: boolean; turn: number; mirrored: boolean };
+export type Face = { feeling: Feeling; take: number; beat: number; blink: boolean; turn: number; mirrored: boolean; talk?: number; gaze?: [number, number] }; // talk: how open the speaking mouth is, 0 shut
 
 // The head's squash as a new feeling lands: down, over the top, and still.
 export const squashOf = (take: number) => 1 - 0.17 * Math.sin(Math.min(1, take / 0.45) * Math.PI) + (take > 0.45 ? 0.1 * Math.sin(((take - 0.45) / 0.55) * Math.PI) : 0);
 
-export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, beat, blink, turn, mirrored }: Face) {
+export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, beat, blink, turn, mirrored, talk = 0, gaze: [gx, gy] = [0, 0] }: Face) {
   const { r, head } = frameOf(look);
   const L = r * 0.062;
   const s = Math.sin(beat * 0.9), quick = Math.sin(beat * 2.3);
@@ -54,7 +54,8 @@ export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, bea
   const white = (o: number, x: number, k: number, { w = 0.2, h = 0.25, pupil = 0.085, look: [px, py] = [0, 0], lid = 0, slant = 0, under = 0 }: { w?: number; h?: number; pupil?: number; look?: [number, number]; lid?: number; slant?: number; under?: number } = {}) => {
     g.save();
     oval(x, 0, w * k, h); fill("#fdf9ee"); g.save(); g.clip();
-    if (pupil) { oval(x + px, py, pupil * k, pupil * 1.2); fill(INK); oval(x + px + pupil * 0.3, py + pupil * 0.45, pupil * 0.34, pupil * 0.34); fill("#fff"); }
+    lid = Math.max(0, lid - Math.max(0, gy) * 0.35); // looking up lifts a heavy lid, or the glance hides under it
+    if (pupil) { px += gx * w * 0.45; py += gy * h * 0.4; oval(x + px, py, pupil * k, pupil * 1.2); fill(INK); oval(x + px + pupil * 0.3, py + pupil * 0.45, pupil * 0.34, pupil * 0.34); fill("#fff"); }
     const top = h - lid * 2 * h;
     if (lid) { g.beginPath(); g.moveTo(x - o * w * 1.3, top - slant * h); g.lineTo(x + o * w * 1.3, top + slant * h); g.lineTo(x + o * w * 1.3, 1); g.lineTo(x - o * w * 1.3, 1); g.closePath(); fill(skin); ink(L * 1.5); }
     if (under) { g.beginPath(); g.ellipse(x, -h * 1.9 + under * h * 1.2, w * 1.6, h, 0, 0, 7); fill(skin); ink(L); }
@@ -114,7 +115,10 @@ export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, bea
   const own = (paint: () => void) => { g.save(); g.scale(1 / r, 1 / r); g.translate(-cx * r, -head); paint(); g.restore(); };
   if (look.glasses) own(() => paintGlasses(g, look, turn));
 
-  switch (m) {
+  // Speaking: a closed feeling mouth opens with the voice, bowed the feeling's way; the open ones (laugh, shock, cry…) keep theirs.
+  const said = talk > 0.08 && !["happy", "laugh", "greedy", "evil", "shock", "scared", "cry", "furious", "asleep"].includes(m);
+  if (said) { if (["smile", "proud"].includes(m)) cheeks(); mouth(0.17 + 0.09 * talk, 0.07 + 0.2 * talk, ({ smile: 0.06, proud: 0.06, smug: 0.04, sad: -0.07, angry: -0.05, tired: -0.03, nervous: -0.03, worried: -0.05 } as Record<string, number>)[m] ?? 0, { tongue: talk > 0.6 }); }
+  else switch (m) {
     case "smile": cheeks(); line([[-0.28, my + 0.05], [0, my - 0.1], [0.28, my + 0.05]]); ink(L * 1.5); break;
     case "happy": cheeks(); mouth(0.37, 0.27, 0.08); break;
     case "laugh": cheeks(); mouth(0.45, 0.39 + 0.055 * s, 0.13, { y: my + 0.04 }); break;
