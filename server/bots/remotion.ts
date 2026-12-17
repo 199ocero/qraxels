@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type RenderMediaOptions } from "@remotion/renderer";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isShort, isStory, isToon, isWorld, readJson, writeJson, type Layout, type State } from "../project.ts";
+import { ROOT, dir, isHowto, isShort, isStory, isToon, isWorld, readJson, writeJson, type Layout, type State } from "../project.ts";
 import { CoverCheck, Review, castLooks, chaptersOf, type FactCheck, type Scene, type Script } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { fill } from "./claude-bots.ts";
@@ -57,7 +57,7 @@ export const propsOf = (v: VoicedScenes, id: string, tracks: Track[] = [], layou
   // Blender Shorts: the picture is the Blender render; the scenes' own sounds come from their scene files.
   if (layout === "blender") Object.assign(props, { story: true, drawn: [], blenderVideo: "blender.mp4", blenderSounds: bakeOf(id).sounds });
   // "How to build" Shorts: the picture is one 3D world (remotion/World.tsx).
-  if (isWorld(layout)) Object.assign(props, { drawn: [], world: worldOf(id) });
+  if (isWorld(layout)) Object.assign(props, { drawn: [], world: worldOf(id), steps: layout === "steps" });
   if (isToon(layout)) Object.assign(props, { drama: true, clean: layout === "barangay", refrain: readJson<Script>(dir(id, "script.json")).refrain });
   if (layout !== "long") return props;
   // Long videos render 16:9, split screen, with the chapter titles beside the picture, and a new track each chapter:
@@ -334,10 +334,13 @@ export const render: Job = async ({ state, activity, signal }) => {
       // first view (the chocolate Short's pinned comment went up 5 h late), and no disclaimer.
       const short = isShort(state.layout);
       // How-to steps go in the pinned comment: Facebook rates captions over 400 characters lower, and it starts the comments.
-      const steps = state.layout === "howto" && script.steps ? `\nHow it works:\n${script.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n` : "";
+      const steps = isHowto(state.layout) && script.steps ? `\nHow it works:\n${script.steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n` : "";
       const post = short || isToon(state.layout);
       const made = isToon(state.layout) ? "\n\nThis story is made up." : ""; // told as "I", so it says it is fiction
-      const head = (post && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title) + made;
+      // Steps videos: the reference reel's caption, the hook and the promise as spoken, then the hashtags.
+      const said = (b?: { narration: string }) => (b?.narration ?? "").replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+      const caption = state.layout === "steps" ? [said(script.beats[0]), said(script.beats.find((b) => b.section === "promise"))].filter(Boolean).join(" ") + (script.hashtags?.length ? ` ${script.hashtags.join(" ")}` : "") : "";
+      const head = caption || (post && script.pinned_comment ? `${script.title}\n\n${script.pinned_comment}` : script.title) + made;
       writeFileSync(dir(state.id, "description.txt"), videoDescription(head, chapters, fc, credit, !post && state.layout !== "built"));
       if (script.pinned_comment) writeFileSync(dir(state.id, "comment.txt"), pinnedComment(script.pinned_comment, !!props.wide) + steps);
     }
@@ -507,6 +510,16 @@ export function buildFrames(scenes: { start?: number; end?: number }[]): number[
   return [0.6, (earns.end ?? 1) - 0.3, (last.end ?? 1) - 0.2].map((s) => Math.round(s * FPS));
 }
 
+// A steps Short's covers show the money, not the opening aerial: the "why" (the scene before the first card, e.g. the
+// check cut to 70%) and the first two number cards that aren't STEP cards (+77%, 124%), each 85% into its scene.
+export function stepsFrames(scenes: { card?: string; start?: number; end?: number }[]): number[] {
+  const first = scenes.findIndex((s) => s.card);
+  const numbers = scenes.filter((s) => s.card && /\d/.test(s.card.split("·")[0]) && !/^STEP\b/i.test(s.card));
+  const picks = [...new Set([scenes[first - 1], ...numbers].filter(Boolean))].slice(0, 3);
+  if (picks.length < 3) return buildFrames(scenes);
+  return picks.map((s) => Math.round(((s.start ?? 0) + 0.85 * ((s.end ?? 0) - (s.start ?? 0))) * FPS));
+}
+
 // Runs after you approve the video: thumbs/thumb-1.jpeg, a drawn cover (prompts/cover.md), 1080x1920 for YouTube
 // Shorts and Meta Reels (1920x1080 for a long video); if it can't be drawn, thumb-{1,2,3}.jpeg frames with the title.
 export const thumbs: Job = async ({ state, activity, signal }) => {
@@ -545,7 +558,7 @@ export const thumbs: Job = async ({ state, activity, signal }) => {
       }
     };
     const cover = drawn && (await atPhoneSize("video", title, drawn));
-    const frames = cover ? [0] : isWorld(state.layout) ? buildFrames(video.scenes) : thumbFrames(video.scenes);
+    const frames = cover ? [0] : state.layout === "steps" ? stepsFrames(video.scenes) : isWorld(state.layout) ? buildFrames(video.scenes) : thumbFrames(video.scenes);
     const inputProps = { video, title, cover };
     for (const [i, frame] of frames.entries()) {
       activity(`thumbnail ${i + 1}/${frames.length}`);

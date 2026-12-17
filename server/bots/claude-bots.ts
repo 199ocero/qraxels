@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import type { Job } from "../office.ts";
 import { pickLooks, settingSay } from "../howto-looks.ts";
-import { ROOT, dir, isShort, isStory, isToon, isWorld, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
-import { BARANGAY_SECTIONS, BarangayScript, BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, DramaScript, DRAMA_SECTIONS, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
+import { ROOT, dir, isHowto, isShort, isStory, isToon, isWorld, list, listArchived, load, readJson, writeJson, type State } from "../project.ts";
+import { BARANGAY_SECTIONS, BarangayScript, STEPS_SECTIONS, BLENDER_SECTIONS, BlenderScenes, BlenderScript, EXPLAINED_SECTIONS, SHORT_SECTIONS, STORY_SECTIONS, ExplainedScript, ShortScript, StoryScript, HowtoScript, StepsScript, DramaScript, DRAMA_SECTIONS, FactCheck, HISTORY, Pitch, Research, LABELED, LongScript, SECTIONS, Script, Scenes, chaptersOf, type Scene } from "../schemas.ts";
 import { OPUS, SONNET, runClaude } from "../claude.ts";
 import { rand, seedOf } from "../../remotion/mono.ts";
 
@@ -204,6 +204,39 @@ export function howtoIssues(beats: { section?: string; narration: string }[]): s
   return [...out, ...(sloppy(beats.map((b) => b.narration).join(" ")).length ? [`use plain everyday words instead of: ${sloppy(beats.map((b) => b.narration).join(" ")).join(", ")}`] : []), ...(quietTags(beats.map((b) => b.narration).join(" ")).length ? ["voice directions must be loud and lively, never low or quiet"] : [])];
 }
 
+// The steps formula (2026-12-16), from the reel the user gave (2.6M views): "Do not …", why, "these five steps", "Step one, …"
+// in order, the payoff, "Follow for more". Percentages are allowed here: real program numbers are the point ("3.5% down").
+export const STEPS_HOOK_WORDS = 16; // the reference: 15 words in 5 s
+const COUNT = ["one", "two", "three", "four", "five"];
+export function stepsIssues(beats: { section?: string; narration: string; card?: string }[]): string[] {
+  const said = (t: string) => t.replace(/\[[^\]]*\]/g, " ").trim();
+  const out: string[] = [];
+  const [first, last] = [beats[0], beats.at(-1)];
+  if (first?.section !== "hook" || !/^(do not|don't|never)\b/i.test(said(first.narration))) out.push('the first beat is the hook and starts with "Do not" (or "Never")');
+  if (first && spoken(first.narration) > STEPS_HOOK_WORDS) out.push(`the hook is ${spoken(first.narration)} words; cut it to ${STEPS_HOOK_WORDS} or fewer`);
+  const promise = beats.find((b) => b.section === "promise");
+  // also "5 steps" / "five easy steps": the writer failed twice on the exact wording (2026-12-16)
+  const m = said(promise?.narration ?? "").match(/\b(3|4|5|three|four|five)(?: \w+)? steps\b/i)?.[1].toLowerCase() ?? "";
+  const n = /\d/.test(m) ? Number(m) : COUNT.indexOf(m) + 1;
+  if (!n) out.push('the promise beat says "with these five steps" (or three or four, as a word)');
+  const starts = beats.flatMap((b) => {
+    const k = said(b.narration).match(/^step (one|two|three|four|five)\b/i)?.[1].toLowerCase();
+    return k ? [{ k: COUNT.indexOf(k) + 1, b }] : [];
+  });
+  if (n && starts.map((x) => x.k).join() !== COUNT.slice(0, n).map((_, i) => i + 1).join()) out.push(`each step opens its own beat, "Step one, …" to "Step ${COUNT[n - 1]}, …", once each and in order`);
+  for (const { k, b } of starts) if (!b.card?.toUpperCase().startsWith(`STEP ${k}`)) out.push(`the "Step ${COUNT[k - 1]}" beat needs the card "STEP ${k} · <its action>"`);
+  if (last?.section !== "close" || !/\bfollow for more\b/i.test(said(last.narration))) out.push('the last beat is the close and ends "Follow for more money moves like this."');
+  const bare = beats.filter((b) => b.card && ["hook", "why", "close"].includes(b.section ?? "")).length;
+  if (bare) out.push("no card on the hook, the why or the close");
+  const badCard = beats.flatMap((b) => (b.card && !/^[^·]{1,12}( · [^·]{1,20})?$/.test(b.card) ? [b.card] : []));
+  if (badCard.length) out.push(`a card is "BIG · small", at most 12 and 20 characters: ${badCard.join(", ")}`);
+  const all = beats.map((b) => b.narration).join(" ");
+  const slop = sloppy(all).filter((x) => !/\d|%|percent/.test(x));
+  if (slop.length) out.push(`use plain everyday words instead of: ${slop.join(", ")}`);
+  if (quietTags(all).length) out.push("voice directions must be loud and lively, never low or quiet");
+  return out;
+}
+
 // The "In this town" formula (2026-12-12), measured on a viral reel the user gave (178 s, 590 words): the hook opens
 // "In this town," on one funny habit; funny setup that plants callbacks; a secret goal counted out loud; doubt; the twist;
 // the truth they left behind; and a payoff where every early detail comes back.
@@ -254,10 +287,10 @@ export const script: Job = async ({ state, note, activity, signal }) => {
   const n = pastMono(state, "state.json").length;
   const angle = state.layout === "built" ? BUILT_ANGLES[n % BUILT_ANGLES.length] : ANGLES[n % ANGLES.length];
   // Long videos are paced by their chapters instead of one section wave.
-  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : state.layout === "drama" ? [DramaScript, DRAMA_SECTIONS] : state.layout === "barangay" ? [BarangayScript, BARANGAY_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
+  const [schema, order] = state.layout === "mono" ? [Script, SECTIONS] : state.layout === "long" ? [LongScript, null] : state.layout === "blender" ? [BlenderScript, BLENDER_SECTIONS] : state.layout === "explained" ? [StoryScript, STORY_SECTIONS] : state.layout === "short" ? [ShortScript, SHORT_SECTIONS] : state.layout === "howto" ? [HowtoScript, null] : state.layout === "steps" ? [StepsScript, STEPS_SECTIONS] : state.layout === "drama" ? [DramaScript, DRAMA_SECTIONS] : state.layout === "barangay" ? [BarangayScript, BARANGAY_SECTIONS] : [ExplainedScript, EXPLAINED_SECTIONS];
   // Shorts are made-up swap stories (2026-12-08): no research, no fact check.
   const research = isStory(state.layout) || state.layout === "long" ? await researched(state, activity, signal) : "";
-  const looks = state.layout === "howto" ? pickLooks(state.id) : undefined;
+  const looks = isHowto(state.layout) ? pickLooks(state.id, state.layout) : undefined;
   const opened = looks ? past.slice(-5).map((p) => `- ${p.beats[0].visual_idea}`).join("\n") : "";
   const fresh: Record<string, string> = looks ? { you: looks.you.say, villain: looks.villain.say, opening: `${looks.opening.say}. Your face: ${looks.opening.mood}`, opened: opened || "- none yet", setting: settingSay(looks) } : {};
   const write = (fix?: string) =>
@@ -266,7 +299,7 @@ export const script: Job = async ({ state, note, activity, signal }) => {
       prompt: fill("script", { topic: state.topic, avoid, angle, research, ...fresh }, [note, fix].filter(Boolean).join("\n\n") || undefined, ...variantsOf(state)),
       schema: (schema as typeof Script).superRefine((x, ctx) => {
         // a "how to build" close always says "Congratulations. You just turned a …", so it's no copy
-        const own = state.layout === "howto" ? x.beats.slice(0, -1) : x.beats;
+        const own = isHowto(state.layout) ? x.beats.slice(0, -1) : x.beats; // a steps close ends "Follow for more …" every time
         const copied = [...runs(own.map((b) => b.narration).join(" "))].filter((k) => used.has(k));
         if (copied.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these phrases repeat earlier videos; rewrite those lines with new words: ${copied.map((c) => `"${c}"`).join(", ")}` });
         const slop = state.layout === "short" ? sloppy(x.beats.map((b) => b.narration).join(" ")) : [];
@@ -291,7 +324,9 @@ export const script: Job = async ({ state, note, activity, signal }) => {
         const quiet = state.layout === "short" ? quietTags(x.beats.map((b) => b.narration).join(" ")) : [];
         if (quiet.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `these directions make the voice go low or whisper; rewrite them in a full, normal voice with a loud, punchy feeling ("loud and urgent", "firm and emphatic", "shocked"): ${quiet.join(", ")}` });
         if (slop.length) ctx.addIssue({ code: "custom", path: ["beats"], message: `this is a story told by a friend, so rewrite these in plain everyday words, with no research, statistics, named effects or colons: ${slop.map((w) => `"${w}"`).join(", ")}` });
-        if (state.layout === "howto" && !x.steps) ctx.addIssue({ code: "custom", path: ["steps"], message: "write the build as 4–8 plain steps for the post's description" });
+        if (state.layout === "steps" && !x.hashtags) ctx.addIssue({ code: "custom", path: ["hashtags"], message: "give the post's 4–6 hashtags" });
+        if (state.layout === "steps") [...stepsIssues(x.beats), ...placeIssues(x.beats)].forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
+        if (isHowto(state.layout) && !x.steps) ctx.addIssue({ code: "custom", path: ["steps"], message: "write the build as 4–8 plain steps for the post's description" });
         if (state.layout === "howto") [...howtoIssues(x.beats), ...placeIssues(x.beats)].forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (state.layout === "barangay") barangayIssues(x).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
         if (state.layout === "drama") dramaIssues(x).forEach((message) => ctx.addIssue({ code: "custom", path: ["beats"], message }));
@@ -607,11 +642,12 @@ export const worldScenes: Job = async ({ state, note }) => {
       energy: "calm",
       component: "Bricks",
       props: {},
+      ...(b.card ? { card: b.card } : {}),
     })),
   });
   // a drama breathes between its moments and goes silent where the script says; set after the parse, whose limit is 1.5 s
   if (isToon(state.layout)) plan.scenes.forEach((x, i) => (x.pause_after = s.beats[i].silence || 0.35));
-  else plan.scenes[0].headline = titleLines(s.title); // after the parse: the 24-letter limit is the swap Shorts' one-line headline
+  else if (state.layout !== "steps") plan.scenes[0].headline = titleLines(s.title); // steps open on the spoken "Do not", no title (the reference) // after the parse: the 24-letter limit is the swap Shorts' one-line headline
   writeJson(dir(state.id, "scenes.json"), plan);
   rmSync(dir(state.id, "draw"), { recursive: true, force: true });
   // "Fix the visuals" sends its note here; the world is what it is about, so it's kept for the build step.

@@ -140,7 +140,7 @@ const kit = (style: Style): Record<string, string> =>
 // they feel and do, on the word it changes. The world must stage every row. perScene: the fewest rows a scene may have.
 const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
 const FEELING_NAMES = Object.keys(FEELINGS) as [string, ...string[]];
-const actingSchema = (v: VoicedScenes, perScene = 1) =>
+export const actingSchema = (v: VoicedScenes, perScene = 1) =>
   z.object({
     cast: z.array(z.object({ id: z.string().regex(/^[a-z]+$/), who: z.string().min(3) })).min(1).max(6),
     rows: z.array(z.object({ scene: z.number().int().min(1).max(v.scenes.length), word: z.string().min(1).transform((w) => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")), nth: z.number().int().min(1).max(9).optional(), who: z.string(), feeling: z.enum(FEELING_NAMES), action: z.string().min(2).max(140), camera: z.string().min(2).max(140) })).min(v.scenes.length),
@@ -156,6 +156,12 @@ const actingSchema = (v: VoicedScenes, perScene = 1) =>
     const used = (f: string) => a.rows.filter((r) => r.feeling === f).length;
     if (used("confused") > 2) bad(`"confused" is used ${used("confused")} times; twice at most`);
     if (used("greedy") > 1) bad(`"greedy" is used ${used("greedy")} times; once at most`);
+    // Variety (user, 2026-12-16: "the character expression … always repeating"; the first steps video was 31 of 42 rows happy, proud or laugh).
+    const kinds = new Set(a.rows.map((r) => r.feeling)).size, most = Math.max(3, Math.ceil(a.rows.length / 5)), least = Math.min(9, Math.ceil(a.rows.length / 5));
+    for (const f of FEELING_NAMES) if (used(f) > most) bad(`"${f}" is used ${used(f)} times; at most ${most}: swap some for other feelings that fit the line`);
+    if (kinds < least) bad(`only ${kinds} different feelings; use at least ${least}`);
+    const last: Record<string, string> = {};
+    for (const r of a.rows) { if (last[r.who] === r.feeling) bad(`${r.who} is ${r.feeling} twice in a row (scene ${r.scene}, "${r.word}"); change it`); last[r.who] = r.feeling; }
   });
 export type Acting = z.infer<ReturnType<typeof actingSchema>>;
 const frameOfWord = (v: VoicedScenes, scene: number, word: string, nth = 1) => Math.round((v.words.filter((w) => w.scene === scene - 1 && norm(w.word) === norm(word))[nth - 1]?.start ?? 0) * FPS);
@@ -178,6 +184,7 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   const looks = style === "howto" ? looksOf(state.id) : undefined;
   const who: Record<string, string> = { you: looks?.you.say ?? "a man with side-parted hair and a white shirt", villain: looks?.villain.say ?? "a man with a dark blue jacket and a yellow scarf", opening: looks ? `${looks.opening.say}. "You" start ${looks.opening.mood}` : "as the first scene's picture says", setting: settingSay(looks) };
   const steps = stepsOf(v);
+  const format = state.layout === "steps" ? readFileSync(join(ROOT, "prompts", "world-steps.md"), "utf8") : ""; // the steps videos' own rules, over the how-to's
   const asked = [note, existsSync(dir(state.id, "draw", "note.txt")) ? readFileSync(dir(state.id, "draw", "note.txt"), "utf8") : ""].filter(Boolean).join("\n");
   mkdirSync(dir(state.id, "draw"), { recursive: true });
   const fresh = !existsSync(worldPath(state.id));
@@ -186,7 +193,7 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   if (fresh || !existsSync(actingPath)) {
     activity("planning the acting, word by word");
     const prompt = style === "howto"
-      ? fill("acting-howto", { steps, moods: FEELING_NAMES.join(", "), you: who.you, villain: who.villain }, asked || undefined)
+      ? fill("acting-howto", { steps, format, moods: FEELING_NAMES.join(", "), you: who.you, villain: who.villain }, asked || undefined)
       : fill("acting-drama", { steps, moods: FEELING_NAMES.join(", "), kind: style === "barangay" ? "a funny barangay episode: neighbors, one everyday event, a punchline" : "an \"In this town\" drama, funny first and heartbreaking at the end" }, asked || undefined);
     acting = await runClaude({ model: OPUS, prompt, schema: actingSchema(v, style === "howto" ? 2 : 1), timeoutMs: SLOW, signal });
     writeFileSync(actingPath, JSON.stringify(acting, null, 2));
@@ -194,7 +201,7 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
   const acted = { acting: acting ? actingText(acting, v) : "" };
   if (fresh) {
     activity("building the world");
-    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, ...who, ...kit(style), ...acted, sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
+    const w = await runClaude({ model: OPUS, prompt: fill(`draw-${style}`, { steps, format, ...who, ...kit(style), ...acted, sounds: soundList(), example: readFileSync(EXAMPLE[style], "utf8") }, asked || undefined), schema: worldSchema(style), timeoutMs: SLOW, signal });
     writeFileSync(worldPath(state.id), withLooks(w.code, looks));
   }
   const serveUrl = await bundleFor(dir(state.id), activity);
@@ -215,7 +222,7 @@ export const buildWorld: Job = async ({ state, note, activity, signal }) => {
         ? `It crashed, so there are no pictures yet: ${seen.crashed.join("; ").slice(0, 900)}`
         : `${seen.problems.length ? `Measured problems:\n${seen.problems.map((p) => `- ${p}`).join("\n")}\n\n` : ""}Look at every sheet with Read: ${seen.sheets.join(", ")}.`;
       const ask = asked && reviews < 2 ? `\n\nThe user asked for this, do it first:\n${asked}` : "";
-      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, ...who, ...kit(style), ...acted, wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
+      const fix = await runClaude({ model: OPUS, prompt: fill(`review-${style}`, { steps, format, ...who, ...kit(style), ...acted, wrong: wrong + ask, code, sounds: soundList(), every: String(EVERY) }), schema: Fix, tools: seen.sheets.length ? ["Read"] : [], cwd: dir(state.id), timeoutMs: SLOW, onActivity: activity, signal });
       if (!fix.edits.length) break;
       const next = applyEdits(code, fix.edits);
       const bad = checkWorld(next.code, style);

@@ -1,4 +1,5 @@
 You are Bolt, checking the 3D world you wrote for a "how to build" money Short before it is rendered: a row of places, lit by their own lamps, that grow piece by piece, every object built and coloured like the real thing.
+{{format}}
 
 {{wrong}}
 

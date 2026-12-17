@@ -49,6 +49,8 @@ export type ExplainerProps = {
   drama?: boolean;
   // Barangay episodes: the drama kit in its clean look (toon.ts LOOK).
   clean?: boolean;
+  // Steps videos: the STEP cards at the top and two-or-three-word captions (remotion/World.tsx StepCard, StepCaptions).
+  steps?: boolean;
   refrain?: string;
   // Per scene: its own drawing compiled to JS (server/bots/draw.ts), or null to play the library component.
   drawn?: (string | null)[];
@@ -399,7 +401,7 @@ function worldSounds(js: string, scenes: Scene[], words: Word[], drama: boolean,
 
 // Contrast pivots at mid-grey: the lit #bbb–#ececec figure lifts toward white, #1a1a1a–#3a3a3a backgrounds sink a little.
 export const SHORT_GRADE = "contrast(1.2) brightness(1.12)";
-export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds, world, drama = false, clean = false, refrain }: ExplainerProps) {
+export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0, calm = false, story = false, short = false, drawn = [], cast = {}, sounds = {}, logCues = false, captions = true, wide = false, chapters = [], chapterMusic = [], endCard, tallAs = [], probe = false, blenderVideo, blenderSounds, world, drama = false, clean = false, refrain, steps = false }: ExplainerProps) {
   const music = maybe ?? undefined; // null = no music (see propsOf)
   // B&W Shorts: a drawing paints its words on the things they name; Frame's boxed label stamp floated over the picture
   // like stray UI (user, 2026-12-04), so it's dropped there (its pop sound with it).
@@ -446,7 +448,7 @@ export function Explainer({ scenes: given, words, audio, music: maybe, seed = 0,
     );
   });
   const picture = world ? (
-    <World js={world} scenes={scenes} words={words} drama={drama} clean={clean} refrain={refrain} captions={captions} probe={probe} />
+    <World js={world} scenes={scenes} words={words} drama={drama} clean={clean} refrain={refrain} captions={captions} probe={probe} steps={steps} />
   ) : blenderVideo ? (
     <>
       <Video src={staticFile(blenderVideo)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />

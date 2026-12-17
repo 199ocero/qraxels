@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Job } from "../office.ts";
-import { ROOT, dir, isShort, isStory, isToon, readJson, writeJson, type Layout } from "../project.ts";
+import { ROOT, dir, isHowto, isShort, isStory, isToon, readJson, writeJson, type Layout } from "../project.ts";
 import type { Scenes, Word } from "../schemas.ts";
 
 // What the Explainer composition plays: one or more audio files placed on the timeline.
@@ -222,7 +222,7 @@ async function inworld(id: string, scenes: Scenes["scenes"], layout: string, act
         text,
         voiceId,
         modelId: "inworld-tts-2",
-        audioConfig: { audioEncoding: "PCM", sampleRateHertz: PCM_RATE, speakingRate: layout === "howto" ? HOWTO_TEMPO : short ? shortTempo() : s.speed },
+        audioConfig: { audioEncoding: "PCM", sampleRateHertz: PCM_RATE, speakingRate: isHowto(layout) ? HOWTO_TEMPO : short ? shortTempo() : s.speed },
         deliveryMode: "CREATIVE",
         // Shorts carry their own steering tags, which end Reasoning anyway; the other layouts let it write the delivery.
         // Dramas: the user's roblox_rant voice exactly as it is, no steering, no context, no pitch (user, 2026-12-12).
@@ -368,7 +368,7 @@ export const voice: Job = async ({ state, activity, signal }) => {
   const warn =
     state.layout === "long"
       ? secs < 480 ? " Heads up: under 8 minutes, so YouTube won't allow mid-roll ads." : ""
-      : isShort(state.layout) ? (secs > 59 ? " Heads up: over 60s; cut a few words from the script." : "")
+      : isShort(state.layout) || state.layout === "barangay" ? (secs > 60 ? " Heads up: over 60s; cut a few words from the script." : secs < 50 ? " Heads up: under 50s; add a few words to the script." : "")
       : secs < 60 ? " Heads up: under 60s, too short for TikTok Creator Rewards." : secs > 125 ? " Heads up: over 2 minutes." : "";
   return `Narration recorded: ${secs.toFixed(1)}s, ${r.words.length} words timed.${warn}`;
 };

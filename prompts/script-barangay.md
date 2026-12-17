@@ -29,7 +29,7 @@ HOW IT SOUNDS
 - Short sentences: mostly 4 to 12 words, never more than 16. What people say is in "quotes", at most 8 words.
 - No [directions], no CAPS, no emojis.
 
-LENGTH: 150 to 190 spoken words in 6 to 10 beats. Count them; under 145 or over 195 is refused.
+LENGTH: 170 to 190 spoken words in 6 to 10 beats, so the reel runs 50 to 60 seconds. Count them; under 165 or over 195 is refused.
 
 THE PICTURES (visual_idea, one per beat, at most 350 characters): our street (a narrow barangay street with the corner store, the barangay hall, houses, power lines), at the time the event happens. For each beat: who is there, the ONE thing their hands or face do on the key words, and the object. The neighbors always look the same.
 

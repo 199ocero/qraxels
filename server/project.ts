@@ -28,15 +28,20 @@ export const gateAfter = (step: Step, layout: Layout): Gate | undefined => (layo
 // remotion/drama.ts), the Inworld roblox_rant voice, one word of caption at a time, piano.
 // "barangay" (2026-12-12) is a ~55 s comedy episode in the same cartoon world and voice as "drama": "In our barangay, …", one
 // street and its recurring neighbors, one funny everyday event and its punchline (prompts/script-barangay.md).
-export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender", "howto", "drama", "barangay"] as const;
+// "steps" (2026-12-16, after a 2.6M-view reel the user gave) is a ~55 s money move in N steps the viewer can really make:
+// "Do not … It could be a costly mistake. Instead … these five steps", STEP cards, one couple in a sunny American town; the
+// how-to's 3D world, people, voice and pipeline (prompts/script-steps.md, prompts/world-steps.md).
+export const LAYOUTS = ["short", "explained", "mono", "built", "long", "blender", "howto", "drama", "barangay", "steps"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 // Story Shorts: told as one story in one ElevenLabs take, with the story music and a named cast.
 export const isStory = (layout: Layout) => layout === "explained" || layout === "blender";
 // One three.js world for the whole video (draw/world.tsx), played by remotion/World.tsx.
 export const isToon = (layout: string) => layout === "drama" || layout === "barangay"; // the drama's cartoon kit and Inworld voice
-export const isWorld = (layout: string) => layout === "howto" || isToon(layout);
+// The how-to's kit, people and voice: "how to build" videos and the steps videos made the same way.
+export const isHowto = (layout: string) => layout === "howto" || layout === "steps";
+export const isWorld = (layout: string) => isHowto(layout) || isToon(layout);
 // Facebook/YouTube Shorts read by the "ricks" voice at SHORT_TEMPO over the channel theme, cut on the last word.
-export const isShort = (layout: string) => layout === "short" || layout === "howto";
+export const isShort = (layout: string) => layout === "short" || isHowto(layout);
 
 export type State = {
   id: string;

@@ -1089,6 +1089,29 @@ test("blackEdges flags a Short still whose set stops short of the top and bottom
   assert.deepEqual(blackEdges(make("top.jpeg", "drawbox=0:0:iw:150:black:fill")), ["top"]);
 });
 
+test("steps videos: the reference reel's formula", async () => {
+  const { stepsIssues } = await import("./bots/claude-bots.ts");
+  const b = (section: string, narration: string, card?: string) => ({ section, narration, card });
+  const good = [
+    b("hook", "[steady brisk pace loud and punchy warning] Do NOT buy your first house with your partner. It could be a costly mistake."),
+    b("why", "When you buy together, you both use the first-time buyer benefit at once."),
+    b("promise", "Instead, turn one first purchase into TWO properties with these three steps.", "1 → 2 · PROPERTIES"),
+    b("step", "Step one, buy your first house ALONE.", "STEP 1 · BUY ALONE"),
+    b("step", "Use an FHA loan, only 3.5% DOWN.", "3.5% · DOWN FHA LOAN"),
+    b("step", "Step two, move out and RENT it.", "STEP 2 · RENT IT"),
+    b("step", "Step three, your partner buys the NEXT one.", "STEP 3 · PARTNER BUYS"),
+    b("payoff", "At this point, you own TWO properties.", "2 PROPERTIES · 1 PLAN"),
+    b("close", "The difference is a PLAN. Follow for more money moves like this."),
+  ];
+  assert.deepEqual(stepsIssues(good), []); // "3.5%" is allowed here, unlike in the stories
+  assert.deepEqual(stepsIssues(good.map((x) => (x.section === "promise" ? { ...x, narration: "Instead, get TWO properties in 3 easy steps." } : x))), []);
+  assert.ok(stepsIssues([b("hook", "You buy a house with your partner."), ...good.slice(1)]).some((x) => /Do not/.test(x)));
+  assert.ok(stepsIssues([...good.slice(0, 5), good[6], good[5], ...good.slice(7)]).some((x) => /in order/.test(x)));
+  assert.ok(stepsIssues(good.map((x, i) => (i === 3 ? { ...x, card: undefined } : x))).some((x) => /STEP 1/.test(x)));
+  assert.ok(stepsIssues(good.map((x, i) => (i === 0 ? { ...x, card: "NO · CARD" } : x))).some((x) => /no card/.test(x)));
+  assert.ok(stepsIssues(good.slice(0, -1)).some((x) => /Follow for more/.test(x)));
+});
+
 test("how to build Shorts: the formula, the world file's checks and its edits", async () => {
   const { howtoIssues, titleLines } = await import("./bots/claude-bots.ts");
   const { applyEdits, checkWorld } = await import("./bots/howto.ts");
@@ -1110,6 +1133,9 @@ test("how to build Shorts: the formula, the world file's checks and its edits", 
   assert.ok(checkWorld('export default function world(w) { w.prop("spaceship", [0, 0, 0]); }')[0].includes("spaceship"));
   const { buildFrames } = await import("./bots/remotion.ts");
   assert.deepEqual(buildFrames([{ start: 0, end: 5 }, { start: 5, end: 10 }, { start: 10, end: 15 }]), [18, 291, 444]); // opening, what earns, the whole build
+  const { stepsFrames } = await import("./bots/remotion.ts");
+  const steps = [{ start: 0, end: 5 }, { start: 5, end: 10 }, { start: 10, end: 15, card: "+77% · EVERY MONTH" }, { start: 15, end: 20, card: "STEP 1 · CHECK" }, { start: 20, end: 25, card: "124% · OF FULL" }];
+  assert.deepEqual(stepsFrames(steps), [9.25, 14.25, 24.25].map((s) => Math.round(s * 30))); // the why, +77%, 124%
   assert.deepEqual(applyEdits("a b b $& c", [{ old: "a", new: "$&x" }, { old: "b", new: "z" }]), { code: "$&x b b $& c", missed: ["b"] });
 });
 
@@ -1153,6 +1179,14 @@ test("how to build videos: the ground opens only under an underground camera, an
   assert.deepEqual(seen(200), [true, false]); // closed again
   const { looksAt } = await import("./howto-looks.ts");
   for (let n = 0; n < 20; n++) for (const k of ["you", "villain", "opening", "setting"] as const) assert.notDeepEqual(looksAt(n)[k], looksAt(n + 1)[k]);
+  // Steps videos: no place or opening comes back until every other one has had its turn.
+  const { stepsLooksAt, STEPS_PLACES, STEPS_OPENINGS } = await import("./howto-looks.ts");
+  const made: ReturnType<typeof stepsLooksAt>[] = [];
+  for (let n = 0; n < 12; n++) made.push(stepsLooksAt(n, made));
+  const lastFew = (k: "setting" | "opening", size: number) => made.slice(-size).map((l) => JSON.stringify(l[k]));
+  assert.equal(new Set(lastFew("setting", STEPS_PLACES.length)).size, STEPS_PLACES.length);
+  assert.equal(new Set(lastFew("opening", STEPS_OPENINGS.length)).size, STEPS_OPENINGS.length);
+  assert.notEqual(stepsLooksAt(0, [{ ...made[0], setting: "suburb" }]).setting, "suburb");
   const { placeIssues } = await import("./bots/claude-bots.ts");
   const at = (...p: string[]) => placeIssues([...p, "all"].map((place) => ({ place })));
   assert.deepEqual(at("kitchen", "street", "Street", "bank", "shop", "home", "shop"), []);
@@ -1273,6 +1307,20 @@ test("dramas: every acting row must be staged as a w.mood on its word", async ()
   assert.match(missed[0], /scene 2, on "Nobody": boy is smug/);
 });
 
+test("acting plans: one feeling can't fill the video, and nobody wears the same face twice in a row", async () => {
+  const { actingSchema } = await import("./bots/howto.ts");
+  const v = { scenes: [{}, {}], words: ["Do", "not", "pay", "the", "bill", "now", "it", "costs", "you", "more"].map((word, i) => ({ scene: i < 5 ? 0 : 1, word, start: i })) } as never;
+  const row = (word: string, who: string, feeling: string, scene = 1) => ({ scene, word, who, feeling, action: "looks", camera: "close" });
+  const cast = [{ id: "you", who: "you" }, { id: "villain", who: "your partner" }];
+  const same = actingSchema(v).safeParse({ cast, rows: ["Do", "not", "pay", "the", "bill", "now", "it", "costs", "you", "more"].map((w, i) => row(w, i % 2 ? "villain" : "you", "happy", i < 5 ? 1 : 2)) });
+  const said = same.success ? "" : same.error.issues.map((i) => i.message).join("\n");
+  assert.match(said, /"happy" is used 10 times; at most 3/);
+  assert.match(said, /only 1 different feelings; use at least 2/);
+  assert.match(said, /you is happy twice in a row/);
+  const mixed = actingSchema(v).safeParse({ cast, rows: [row("Do", "you", "shock"), row("not", "villain", "nervous"), row("pay", "you", "sad"), row("now", "villain", "smile", 2), row("costs", "you", "happy", 2)] });
+  assert.ok(mixed.success, mixed.success ? "" : mixed.error.issues.map((i) => i.message).join("\n"));
+});
+
 test("barangay episodes: the hook opens \"In our barangay,\", is short, and no Tagalog the English voice says wrong", async () => {
   const { barangayIssues } = await import("./bots/claude-bots.ts");
   const ok = barangayIssues({ beats: [{ narration: "In our barangay, one thing gets every neighbor out of the house. A brownout!" }, { narration: "Ben woke up. Grandma Pacing watched from her window. Captain Ramon grabbed his megaphone." }] });
@@ -1291,4 +1339,10 @@ test("lip sync: the mouth is shut between words and opens once per syllable whil
   assert.equal(mouthAt(span, 6), 1); // the middle of "Sir,"
   assert.equal(mouthAt(span, 34), 0.25); // between the two syllables of "hundred"
   assert.ok(mouthAt(span, 30) >= 0.75 && mouthAt(span, 39) >= 0.75); // each syllable opens it
+});
+
+test("script length counts numbers as spoken", async () => {
+  const { spokenWords } = await import("./schemas.ts");
+  assert.equal(spokenWords("[loud] A $2,480 check, 124% of full, 3.5% down at 62."), 1 + 6 + 1 + 5 + 1 + 1 + 4 + 1 + 1 + 2); // a, $2,480, check, 124%, of, full, 3.5%, down, at, 62
+  assert.equal(spokenWords("Do NOT wait."), 3);
 });

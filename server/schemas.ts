@@ -19,6 +19,8 @@ export const DRAMA_SECTIONS = ["hook", "setup", "goal", "doubt", "twist", "truth
 // Barangay comedy episodes (prompts/script-barangay.md, 2026-12-12): the hook that names the event, the neighbors one quirk
 // each, the setup where someone sees a chance, and the punchline that takes it away.
 export const BARANGAY_SECTIONS = ["hook", "neighbors", "setup", "punchline"] as const;
+// Steps videos (prompts/script-steps.md, 2026-12-16): the "Do not" hook, why, the "N steps" promise, the steps, the payoff, the close.
+export const STEPS_SECTIONS = ["hook", "why", "promise", "step", "payoff", "close"] as const;
 
 // Story Shorts' cast (prompts/script-explained.md): each named character's look, picked from fixed lists so every
 // scene draws them the same (the toy figure, remotion/components/Figure3D.tsx toyRig; user-approved 2026-11-27).
@@ -62,6 +64,9 @@ export const ScriptShape = z.object({
   pinned_comment: z.string().min(1).max(200).optional(),
   // "How to build" Shorts: the build as 4–8 plain steps for the post's description (required there by the script job).
   steps: z.array(z.string().min(1).max(140)).min(4).max(8).optional(),
+  // Steps videos: the Facebook caption, the first lines as spoken, and 4–6 topic hashtags under it (the reference reel's).
+  caption: z.string().min(1).max(300).optional(),
+  hashtags: z.array(z.string().regex(/^#[A-Za-z0-9]{2,30}$/)).min(4).max(6).optional(),
   // Dramas: the callback, the line or thing that comes back and means something else at the end (captioned in red).
   refrain: z.string().min(3).max(40).optional(),
   hook: z.string().min(1),
@@ -70,17 +75,29 @@ export const ScriptShape = z.object({
   // section: where the beat sits in the speech's wave (prompts/script-mono.md). Optional here so older and
   // hand-edited scripts still load; the script job requires it.
   // chapter: long videos only, the title of the chapter this beat belongs to (consecutive beats share it).
-  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).or(z.enum(HOWTO_SECTIONS)).or(z.enum(DRAMA_SECTIONS)).or(z.enum(BARANGAY_SECTIONS)).or(z.enum(["bond", "hurt", "loss"])).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1), place: z.string().min(1).max(40).optional(), silence: z.number().min(0).max(6).optional() })).min(4).max(80), // place: how-tos only, where it happens; silence: dramas, seconds without a word after the beat
+  beats: z.array(z.object({ section: z.enum(SECTIONS).or(z.enum(EXPLAINED_SECTIONS)).or(z.enum(STORY_SECTIONS)).or(z.enum(SHORT_SECTIONS)).or(z.enum(["hook", "context", "escalation", "question", "twist"])).or(z.enum(HOWTO_SECTIONS)).or(z.enum(DRAMA_SECTIONS)).or(z.enum(BARANGAY_SECTIONS)).or(z.enum(STEPS_SECTIONS)).or(z.enum(["bond", "hurt", "loss"])).optional(), chapter: z.string().min(1).max(40).optional(), narration: z.string().min(1), visual_idea: z.string().min(1), place: z.string().min(1).max(40).optional(), silence: z.number().min(0).max(6).optional(), card: z.string().min(1).max(34).optional() })).min(4).max(80), // place: how-tos only, where it happens; silence: dramas, seconds without a word after the beat; card: steps videos, the sign at the top ("STEP 1 · BUY ALONE")
   flagged_claims: z.array(z.string()),
   // Story Shorts only: every named character's look (required there, see StoryScript).
   cast: z.array(CastMember).max(4).optional(),
   estimated_seconds: z.number().min(25).max(720),
 });
 // The model's own estimate is unreliable; count words so the video lands at the style's length.
+// Words of an integer said aloud: 1,400 = "one thousand four hundred" = 4.
+const sayInt = (n: number): number =>
+  n < 20 ? 1 : n < 100 ? (n % 10 ? 2 : 1) : n < 1000 ? 2 + (n % 100 ? sayInt(n % 100) : 0)
+  : n < 1e6 ? sayInt(Math.floor(n / 1000)) + 1 + (n % 1000 ? sayInt(n % 1000) : 0)
+  : sayInt(Math.floor(n / 1e6)) + 1 + (n % 1e6 ? sayInt(n % 1e6) : 0);
+// A token as the voice says it: "$2,480" is 6 words, "124%" is 5, "3.5%" is 4 (2026-12-16: a 153-word script with many
+// numbers ran 62.5 s because each number counted as one word). shortcut: years like 1792 count as 6, not 3; fine for money reels.
+export const spokenWords = (text: string) =>
+  text.replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).reduce((sum, w) => {
+    const m = w.match(/^[^\w$]*(\$)?(\d[\d,]*)(\.\d+)?(%)?/);
+    return sum + (m ? sayInt(Number(m[2].replace(/,/g, ""))) + (m[3] ? m[3].length : 0) + (m[1] ? 1 : 0) + (m[4] ? 1 : 0) : 1);
+  }, 0);
 const scriptOf = (min: number, max: number, secs: string) =>
   ScriptShape.superRefine((s, ctx) => {
-    // [tags] are voice direction (story Shorts), not spoken words.
-    const words = s.beats.map((b) => b.narration.replace(/\[[^\]]*\]/g, " ")).join(" ").split(/\s+/).filter(Boolean).length;
+    // [tags] are voice direction (story Shorts), not spoken words; numbers count as the words said aloud.
+    const words = spokenWords(s.beats.map((b) => b.narration).join(" "));
     if (words < min || words > max)
       ctx.addIssue({ code: "custom", path: ["beats"], message: `narration is ${words} words; it must be ${min}–${max} words total (${secs} seconds spoken)` });
   });
@@ -92,13 +109,15 @@ export const ExplainedScript = scriptOf(210, 270, "95–120");
 // 2026-12-04; measured ~3.15 words/s on 2026-12-09: 141 words read in 44.2 s), so 155–180 words is ~49–57 s. Facebook
 // (2026-12-09): "You received 421% more views when posting 45–60 second reels", and five 120–150-word Shorts ended at 43.9–45.0 s. Facebook (2026-12-05): copper and wine both held flat through the suspense
 // and bled after the reveal, so the tail after the reveal is cut (AFTER_TURN_MAX), which shortens the whole Short.
-export const ShortScript = scriptOf(155, 180, "49–57");
-export const HowtoScript = scriptOf(155, 180, "49–57"); // the same voice, pace and Facebook length as ShortScript
+export const ShortScript = scriptOf(160, 180, "51–57"); // reels are 50–60 s only (user, 2026-12-16)
+export const HowtoScript = scriptOf(155, 172, "53–58"); // 178 words ran 60.5 s; reels are 50–60 s only (2026-12-16)
+// Steps are full of numbers; counted as spoken they read ~2.9 words/s (182 = 62.5 s, 173 = 60.2 s on 2026-12-16), so 148–168 is ~51–58 s.
+export const StepsScript = scriptOf(148, 168, "51–58");
 // "In this town" dramas (2026-12-12): the Inworld roblox_rant voice, plain at speed 1, read 3.2 words/s, so 460–570 words
 // is ~2:25–3:00 (the viral reference: 590 words in 178 s).
 export const DramaScript = scriptOf(460, 570, "145–180");
 // Barangay episodes: the same plain voice (~3.3 words/s with the pauses), 150–190 words is ~47–58 s (Facebook's 45–60 s).
-export const BarangayScript = scriptOf(150, 190, "47–58");
+export const BarangayScript = scriptOf(165, 195, "50–59"); // reels are 50–60 s only (2026-12-16)
 // Story Shorts: told fast (~3.3 words/s like the reference channel, short pauses), 200–240 words is 60–75 s.
 export const StoryScript = scriptOf(200, 240, "60–75").superRefine((s, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: "custom", path: ["cast"], message });
@@ -268,6 +287,8 @@ export const Scene = z
     // Shorts, first scene only, optional: a small tease under the captions for the first SUBLINE_SECS ("WAIT FOR WHAT'S
     // INSIDE"), so viewers hold for a payoff that lands at ~30 s (Facebook creator assistant, 2026-12-07).
     subline: z.string().min(1).max(32).optional(),
+    // Steps videos: the sign held at the top while the scene plays, "BIG · small" ("STEP 1 · BUY ALONE", "3.5% · DOWN FHA LOAN").
+    card: z.string().min(1).max(34).optional(),
     sfx: z.enum(SCENE_SFX).optional(),
     camera: z.enum(CAMERAS).optional(),
     // How the line is delivered: the music and effects dip under calm and quiet lines (remotion/mono.ts ENERGY_DB).

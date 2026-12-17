@@ -17,12 +17,13 @@ export const CARRIES: Partial<Record<Feeling, { nod?: number; shake?: boolean }>
   nervous: { shake: true }, sad: { nod: -0.12, shake: true }, cry: { nod: 0.08, shake: true }, angry: { nod: -0.07 }, furious: { nod: -0.06, shake: true }, confused: { nod: 0.07, shake: true }, tired: { nod: -0.1 }, asleep: { nod: -0.16, shake: true }, happy: { nod: 0.04 },
 };
 // take: 0 to 1 through the squash and stretch as the feeling arrives; beat: frames, for what keeps moving.
-export type Face = { feeling: Feeling; take: number; beat: number; blink: boolean; turn: number; mirrored: boolean; talk?: number; gaze?: [number, number] }; // talk: how open the speaking mouth is, 0 shut
+export type Face = { feeling: Feeling; take: number; beat: number; blink: boolean; turn: number; mirrored: boolean; talk?: number; gaze?: [number, number]; variant?: number }; // talk: how open the speaking mouth is, 0 shut; variant: which of a feeling's drawings (user, 2026-12-16: the faces kept repeating)
 
 // The head's squash as a new feeling lands: down, over the top, and still.
 export const squashOf = (take: number) => 1 - 0.17 * Math.sin(Math.min(1, take / 0.45) * Math.PI) + (take > 0.45 ? 0.1 * Math.sin(((take - 0.45) / 0.55) * Math.PI) : 0);
 
-export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, beat, blink, turn, mirrored, talk = 0, gaze: [gx, gy] = [0, 0] }: Face) {
+export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, beat, blink, turn, mirrored, talk = 0, gaze: [gx, gy] = [0, 0], variant = 0 }: Face) {
+  const v = (((variant % 3) + 3) % 3) as 0 | 1 | 2; // happy, laugh, proud, nervous and shock have three drawings each
   const { r, head } = frameOf(look);
   const L = r * 0.062;
   const s = Math.sin(beat * 0.9), quick = Math.sin(beat * 2.3);
@@ -82,15 +83,26 @@ export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, bea
   const cheeks = () => { for (const { o, x } of eyes) { oval(x + o * 0.17, -0.29, 0.14, 0.085); fill("rgba(222,74,44,.3)"); } };
   const drop = (x: number, y: number, k = 1) => { g.beginPath(); g.moveTo(x, y + 0.14 * k); g.quadraticCurveTo(x + 0.09 * k, y, x, y - 0.06 * k); g.quadraticCurveTo(x - 0.09 * k, y, x, y + 0.14 * k); fill("#cfeefa"); ink(L * 0.55, "#3f86a8"); };
 
-  const shut = blink && !["happy", "laugh", "proud", "cry", "asleep", "shock", "scared", "greedy"].includes(m);
+  const openEyed = (m === "happy" && v > 0) || ((m === "laugh" || m === "proud") && v === 2);
+  const shut = blink && (openEyed || !["happy", "laugh", "proud", "cry", "asleep", "shock", "scared", "greedy"].includes(m));
   for (const { o, x, k } of eyes) {
     const front = o * (1) > 0;
     if (shut) { arc(x, -0.7); brow(o, x, 0.32, 0); continue; }
     switch (m) {
       case "smile": dot(x, k); brow(o, x, 0.34, 0, 0); break;
-      case "happy": arc(x, 1, 0.18, 0.19); brow(o, x, 0.42, 0.02, 0); break;
-      case "laugh": line([[x + o * 0.17, 0.13], [x - o * 0.13, 0.01], [x + o * 0.17, -0.11]].map(([a, b]) => [a, b] as [number, number])); g.beginPath(); g.moveTo(x + o * 0.17, 0.14); g.lineTo(x - o * 0.13, 0.01); g.lineTo(x + o * 0.17, -0.11); ink(L * 1.9); brow(o, x, 0.42 + s * 0.02, 0.05, -0.04); drop(x + o * (0.28 + 0.03 * s), -0.03 - 0.03 * s, 0.8); break;
-      case "proud": arc(x, -1, 0.17, 0.12); brow(o, x, 0.36, 0.03, 0.02); break;
+      case "happy":
+        if (v === 0) { arc(x, 1, 0.18, 0.19); brow(o, x, 0.42, 0.02, 0); }
+        else if (v === 1) { white(o, x, k, { w: 0.2, h: 0.25, pupil: 0.09, look: [0, 0.05] }); brow(o, x, 0.5, 0.04, -0.02); } // bright-eyed
+        else { dot(x, k, 0.02, 1.1); brow(o, x, 0.46, 0.06, -0.03); }
+        break;
+      case "laugh":
+        if (v === 1) { arc(x, 1, 0.19, 0.22); brow(o, x, 0.45, 0.06, -0.05); drop(x + o * 0.3, -0.08 - 0.03 * s, 0.7); break; }
+        if (v === 2) { white(o, x, k, { w: 0.19, h: 0.22, pupil: 0.08, look: [0, 0.08] }); brow(o, x, 0.5 + s * 0.02, 0.06, -0.04); break; }
+        line([[x + o * 0.17, 0.13], [x - o * 0.13, 0.01], [x + o * 0.17, -0.11]].map(([a, b]) => [a, b] as [number, number])); g.beginPath(); g.moveTo(x + o * 0.17, 0.14); g.lineTo(x - o * 0.13, 0.01); g.lineTo(x + o * 0.17, -0.11); ink(L * 1.9); brow(o, x, 0.42 + s * 0.02, 0.05, -0.04); drop(x + o * (0.28 + 0.03 * s), -0.03 - 0.03 * s, 0.8); break;
+      case "proud":
+        if (v === 2) { white(o, x, k, { w: 0.18, h: 0.2, pupil: 0.085, look: [0.07, 0.02], lid: 0.42, slant: -0.05 }); brow(o, x, 0.42, 0.02, 0.06); }
+        else { arc(x, -1, 0.17, 0.12); brow(o, x, 0.36 + v * 0.06, 0.03, 0.02); }
+        break;
       case "smug": white(o, x, k, { w: 0.18, h: 0.19, pupil: 0.085, look: [0.06, -0.03], lid: 0.5, slant: 0.05 }); brow(o, x, front ? 0.46 : 0.25, front ? 0.02 : -0.03, front ? 0.07 : 0); break;
       case "evil": white(o, x, k, { w: 0.19, h: 0.21, pupil: 0.065, look: [0.04, -0.02], lid: 0.34, slant: 0.5, under: 0.35 }); brow(o, x, 0.27 + (front ? s * 0.035 : 0), -0.15, 0.14, 2.6); break;
       case "greedy": {
@@ -99,9 +111,12 @@ export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, bea
         g.save(); g.translate(x, 0.02); g.scale(mirrored ? -z : z, -z); g.font = "900 0.44px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#149a3e"; g.fillText("$", 0, 0.02); g.restore();
         brow(o, x, 0.43, 0.07, -0.02); break;
       }
-      case "shock": white(o, x, k, { w: 0.25, h: 0.325, pupil: 0.06, look: [quick * 0.008, 0] }); brow(o, x, 0.53, 0.03, -0.03); break;
+      case "shock": white(o, x, k, { w: 0.25 + (v === 1 ? 0.03 : 0), h: 0.325 + (v === 1 ? 0.04 : 0), pupil: v === 1 ? 0.035 : 0.06, look: [quick * 0.008, v === 2 ? -0.06 : 0] }); brow(o, x, v === 2 ? 0.47 : 0.53, v === 2 ? 0.12 : 0.03, -0.03); break;
       case "scared": white(o, x, k, { w: 0.225, h: 0.28, pupil: 0.045, look: [quick * 0.02, s * 0.012] }); brow(o, x, 0.4, 0.15, -0.07); break;
-      case "nervous": white(o, x, k, { w: 0.175, h: 0.205, pupil: 0.08, look: [Math.sign(Math.sin(beat * 0.17)) * 0.075, -0.01] }); brow(o, x, 0.3, 0.12, -0.04); break;
+      case "nervous":
+        if (v === 1) { white(o, x, k, { w: 0.19, h: 0.23, pupil: 0.07, look: [0.07, 0.07] }); brow(o, x, 0.4, 0.16, -0.05); } // eyes up and aside
+        else white(o, x, k, { w: 0.175, h: 0.205, pupil: 0.08, look: [Math.sign(Math.sin(beat * 0.17)) * 0.075, -0.01] }), brow(o, x, 0.3, 0.12, -0.04);
+        break;
       case "sad": white(o, x, k, { w: 0.18, h: 0.21, pupil: 0.11, look: [0, -0.05], lid: 0.22, slant: -0.28 }); brow(o, x, 0.27, 0.17, -0.07, 2.1); break;
       case "cry": arc(x, 1, 0.17, 0.12); brow(o, x, 0.3, 0.18, -0.07, 2.1); break;
       case "angry": white(o, x, k, { w: 0.18, h: 0.2, pupil: 0.085, lid: 0.3, slant: 0.42 }); brow(o, x, 0.2, -0.14, 0.1, 2.6); break;
@@ -120,15 +135,15 @@ export function paintFeeling(g: Ctx, look: Look, skin: string, { feeling: m, bea
   if (said) { if (["smile", "proud"].includes(m)) cheeks(); mouth(0.17 + 0.09 * talk, 0.07 + 0.2 * talk, ({ smile: 0.06, proud: 0.06, smug: 0.04, sad: -0.07, angry: -0.05, tired: -0.03, nervous: -0.03, worried: -0.05 } as Record<string, number>)[m] ?? 0, { tongue: talk > 0.6 }); }
   else switch (m) {
     case "smile": cheeks(); line([[-0.28, my + 0.05], [0, my - 0.1], [0.28, my + 0.05]]); ink(L * 1.5); break;
-    case "happy": cheeks(); mouth(0.37, 0.27, 0.08); break;
-    case "laugh": cheeks(); mouth(0.45, 0.39 + 0.055 * s, 0.13, { y: my + 0.04 }); break;
-    case "proud": cheeks(); line([[-0.3, my + 0.07], [0, my - 0.1], [0.3, my + 0.07]]); ink(L * 1.6); break;
+    case "happy": cheeks(); if (v === 2) teeth(0.4, 0.19, 0.2); else mouth(v ? 0.32 : 0.37, v ? 0.3 : 0.27, v ? 0.1 : 0.08, { tongue: v === 0 }); break;
+    case "laugh": cheeks(); mouth(v === 2 ? 0.4 : 0.45, (v === 2 ? 0.46 : 0.39) + 0.055 * s, v === 2 ? 0.08 : 0.13, { y: my + 0.04, x: v === 1 ? 0.06 * s : 0 }); break;
+    case "proud": cheeks(); if (v === 1) teeth(0.36, 0.17, 0.18); else { line([[-0.3, my + 0.07], [0, my - 0.1], [0.3, my + 0.07]]); ink(L * 1.6); } break;
     case "smug": g.beginPath(); g.moveTo(-0.2, my - 0.02); g.quadraticCurveTo(0.12, my - 0.1, 0.33, my + 0.12); ink(L * 1.7); line([[0.31, my + 0.2], [0.39, my + 0.12], [0.36, my + 0.04]]); ink(L); break;
     case "evil": teeth(0.43, 0.21, 0.2); break;
     case "greedy": mouth(0.38, 0.27, 0.11, { tongue: false }); g.beginPath(); g.moveTo(0.02, my - 0.17); g.quadraticCurveTo(0.03, my - 0.42 - 0.02 * s, 0.14, my - 0.4 - 0.02 * s); g.quadraticCurveTo(0.26, my - 0.38, 0.23, my - 0.14); g.closePath(); fill("#dd6a5b"); ink(L); break;
-    case "shock": oval(0, my - 0.09, 0.2, 0.29 + 0.015 * s); fill("#3d1512"); g.save(); g.clip(); oval(0, my - 0.36, 0.17, 0.14); fill("#cf5a4c"); g.restore(); oval(0, my - 0.09, 0.2, 0.29 + 0.015 * s); ink(L * 1.3); break;
+    case "shock": if (v === 1) { teeth(0.38, 0.22, -0.06); break; } if (v === 2) { oval(0, my - 0.05, 0.11, 0.13 + 0.01 * s); fill("#3d1512"); ink(L * 1.3); break; } oval(0, my - 0.09, 0.2, 0.29 + 0.015 * s); fill("#3d1512"); g.save(); g.clip(); oval(0, my - 0.36, 0.17, 0.14); fill("#cf5a4c"); g.restore(); oval(0, my - 0.09, 0.2, 0.29 + 0.015 * s); ink(L * 1.3); break;
     case "scared": teeth(0.34, 0.21, -0.07, 0.022); break;
-    case "nervous": g.beginPath(); for (let i = 0; i <= 18; i++) { const u = i / 9 - 1; g[i ? "lineTo" : "moveTo"](u * 0.25, my + 0.032 * Math.sin(u * 8 + beat * 0.4)); } ink(L * 1.5); break;
+    case "nervous": if (v === 1) { teeth(0.33, 0.17, -0.04, 0.012); break; } if (v === 2) { g.beginPath(); g.moveTo(-0.05, my - 0.02); g.quadraticCurveTo(0.12, my - 0.1, 0.27, my + 0.02); ink(L * 1.6); break; } g.beginPath(); for (let i = 0; i <= 18; i++) { const u = i / 9 - 1; g[i ? "lineTo" : "moveTo"](u * 0.25, my + 0.032 * Math.sin(u * 8 + beat * 0.4)); } ink(L * 1.5); break;
     case "sad": line([[-0.25, my - 0.13], [0, my + 0.055 + 0.012 * s], [0.25, my - 0.13]]); ink(L * 1.7); line([[-0.1, my - 0.2], [0, my - 0.165 + 0.015 * s], [0.1, my - 0.2]]); ink(L * 0.9); break;
     case "cry": mouth(0.34, 0.4 + 0.04 * s, -0.12, { y: my + 0.03 }); break;
     case "angry": line([[-0.25, my - 0.1], [0, my + 0.05], [0.25, my - 0.1]]); ink(L * 1.9); break;

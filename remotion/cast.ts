@@ -94,7 +94,8 @@ export function makeCast({ group, track, late }: Kit) {
     headAt.userData.noRay = bodyAt.userData.noRay = true;
     const size = new THREE.Mesh(new THREE.BoxGeometry(0.5, h * K, 0.1), new THREE.MeshBasicMaterial({ visible: false })); // what the camera measures
     size.position.y = (h * K) / 2;
-    tilt.add(card, headAt, bodyAt);
+    const body = group([0, 0, 0], tilt); // the painting, stretched up from the feet (not grip: what they hold keeps its shape)
+    body.add(card, headAt, bodyAt);
     g.add(size);
     Object.assign(g.userData, { acts: [], moods: [{ f: -1, mood: feel(mood) }], grip });
     track(g);
@@ -123,7 +124,7 @@ export function makeCast({ group, track, late }: Kit) {
       const { mood: feeling, f: from } = moods.findLast((x) => f >= x.f)!;
       const turn = (Math.round(Math.cos(a) * 12) / 12) * 0.9 || 0.12;
       const { shake } = CARRIES[feeling] ?? {};
-      const face: Face = { feeling, take: from < 0 ? 1 : Math.min(1, (f - from) / 10), beat: shake ? Math.floor(f / 2) * 2 + seed : 0, blink: (f + seed * 13) % 96 < 4, turn: Math.abs(turn), mirrored: turn < 0 }; // drawn on twos, like a hand-drawn cartoon
+      const face: Face = { feeling, take: from < 0 ? 1 : Math.min(1, (f - from) / 10), beat: shake ? Math.floor(f / 2) * 2 + seed : 0, blink: (f + seed * 13) % 96 < 4, turn: Math.abs(turn), mirrored: turn < 0, variant: seed + moods.filter((x) => x.mood === feeling && x.f <= from).length }; // the same feeling again gets its next drawing // drawn on twos, like a hand-drawn cartoon
       const state: State = {
         turn, away: Math.sin(a) > 0.6, mood: "neutral", pose: "stand",
         step: now?.step && Math.round(now.step(f) * 12) / 12, over, arms: arms.map((p) => p.map(Math.round) as Arm),
@@ -133,14 +134,19 @@ export function makeCast({ group, track, late }: Kit) {
     const q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3();
     const parentYaw = () => (g.parent ? e.setFromQuaternion(g.parent.getWorldQuaternion(q), "YXZ").y : 0);
     const facing = (cam?: THREE.PerspectiveCamera) => (cam ? (g.getWorldPosition(p), Math.atan2(cam.position.x - p.x, cam.position.z - p.z)) : 0);
+    // How far the camera looks down on them, from their middle. A camera above sees a flat person squashed, so the card
+    // stretches up by it (tipping it back instead pushed the body through the fence behind and hid what they hold).
+    const above = (cam?: THREE.PerspectiveCamera) => (cam ? (g.getWorldPosition(p), p.y += (h * K) / 2, Math.max(0, Math.atan2(cam.position.y - p.y, Math.hypot(cam.position.x - p.x, cam.position.z - p.z)))) : 0);
     const place = (f: number, cam?: THREE.PerspectiveCamera) => {
       const c = facing(cam);
       const { state, lean, side } = doing(f, c);
       const dir = state.turn < 0 ? -1 : 1;
       tilt.rotation.set(0, c - parentYaw() - g.rotation.y, 0);
       tilt.rotateZ(-dir * lean);
+      const stretch = Math.min(1.6, 1 / Math.cos(above(cam))); // stands taller by what the camera above squashes, up to 1.6x
+      body.scale.y = stretch;
       const [a, b] = state.arms!;
-      grip.position.set(side ? dir * (b[0] + 4) * K : 0, (Math.min(a[1], b[1]) - 3) * K, side ? 0.1 : 0.2);
+      grip.position.set(side ? dir * (b[0] + 4) * K : 0, (Math.min(a[1], b[1]) - 3) * K * stretch, side ? 0.1 : 0.2);
     };
     let done = "";
     const unpaint = () => {

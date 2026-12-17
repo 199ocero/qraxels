@@ -149,7 +149,7 @@ function stageFor(world: Built): Stage {
   return (staged = { world, composer, cam, sun, rim, fog, far });
 }
 
-export function World({ js, scenes, words, drama = false, clean = false, refrain, captions = true, probe = false }: Args & { js: string; refrain?: string; captions?: boolean; probe?: boolean }) {
+export function World({ js, scenes, words, drama = false, clean = false, refrain, captions = true, probe = false, steps = false }: Args & { js: string; refrain?: string; captions?: boolean; probe?: boolean; steps?: boolean }) {
   const frame = useCurrentFrame();
   const ref = useRef<HTMLCanvasElement>(null);
   const world = useMemo(() => {
@@ -202,7 +202,7 @@ export function World({ js, scenes, words, drama = false, clean = false, refrain
   return (
     <AbsoluteFill style={{ background: "#000" }}>
       <canvas ref={ref} width={RW} height={RH} style={{ width: "100%", height: "100%" }} />
-      {captions && (drama ? <Phrases words={words} refrain={refrain} /> : <Captions words={words} headline={scenes[0]?.headline} />)}
+      {captions && (drama ? <Phrases words={words} refrain={refrain} /> : steps ? (<><StepCard scenes={scenes} /><StepCaptions words={words} /></>) : <Captions words={words} headline={scenes[0]?.headline} />)}
     </AbsoluteFill>
   );
 }
@@ -221,6 +221,54 @@ function Phrases({ words, refrain }: { words: Word[]; refrain?: string }) {
   return (
     <div style={{ position: "absolute", left: 60, right: 60, top: H * 0.17, height: 200, display: "flex", alignItems: "flex-end", justifyContent: "center", textAlign: "center", font: `400 ${Math.min(150, Math.floor(1850 / Math.max(1, said.length)))}px/1 ${font.round}`, color: isRed ? "#ff3b3b" : "#fff", WebkitTextStroke: "18px #1c1310", paintOrder: "stroke fill", transform: `scale(${k})` }}>
       <span>{said}</span>
+    </div>
+  );
+}
+
+// Steps videos (2026-12-16, the reference reel): two or three words at a time, white with a dark edge, the CAPS word and
+// numbers in yellow, cut at the end of a sentence.
+const chunksOf = (words: Word[]) => {
+  const out: Word[][] = [];
+  for (const w of words) {
+    const cur = out.at(-1);
+    if (!cur || cur.length >= 3 || /[.!?,]$/.test(cur.at(-1)!.word) || cur.at(-1)!.scene !== w.scene) out.push([w]);
+    else cur.push(w);
+  }
+  return out;
+};
+const loud = (w: string) => /[A-Z]{2,}|\d|\$|%/.test(w);
+function StepCaptions({ words }: { words: Word[] }) {
+  const now = useCurrentFrame() / FPS;
+  const chunks = useMemo(() => chunksOf(words), [words]);
+  const i = chunks.findLastIndex((c) => now >= c[0].start - 0.03);
+  const c = chunks[i];
+  if (!c || now > Math.min(chunks[i + 1]?.[0].start ?? Infinity, c.at(-1)!.end + 0.5)) return null;
+  const k = interpolate(now - c[0].start, [-0.03, 0.08], [0.85, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.back(2)) });
+  const text = c.map((w) => w.word.replace(/["“”;:]/g, ""));
+  const size = Math.min(96, Math.floor(1900 / Math.max(8, text.join(" ").length)));
+  return (
+    <div style={{ position: "absolute", left: 50, right: 50, top: H * 0.645, textAlign: "center", font: `400 ${size}px/1.1 ${font.round}`, color: "#fff", transform: `scale(${k})`, WebkitTextStroke: "12px #1a1a1a", paintOrder: "stroke fill", textShadow: "0 7px 0 rgba(0,0,0,.6)" }}>
+      {text.map((t, j) => <span key={j} style={{ color: loud(t) ? "#ffd23a" : "#fff" }}>{j ? " " : ""}{t}</span>)}
+    </div>
+  );
+}
+// The sign at the top while a scene with a card plays ("STEP 1 · BUY ALONE"): cream board, dark red edge, pops in when it changes.
+function StepCard({ scenes }: { scenes: Scene[] }) {
+  const now = useCurrentFrame() / FPS;
+  const i = scenes.findIndex((s) => now >= (s.start ?? 0) && now < (s.end ?? 0) + 0.3);
+  const card = scenes[i]?.card;
+  if (!card) return null;
+  let from = i; // a card the scenes before also had stays up without popping again
+  while (from > 0 && scenes[from - 1].card === card) from--;
+  const t = now - (scenes[from].start ?? 0);
+  const k = interpolate(t, [0, 0.22], [0.5, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.back(2.2)) });
+  const [big, small] = card.split("·").map((x) => x.trim());
+  return (
+    <div style={{ position: "absolute", left: 0, right: 0, top: H * 0.085, display: "flex", justifyContent: "center", opacity: Math.min(1, t / 0.08) }}>
+      <div style={{ transform: `scale(${k}) rotate(-1.5deg)`, background: "linear-gradient(#fbf4e2, #efe2c4)", border: "7px solid #7d1f1a", outline: "3px solid #fbf4e2", outlineOffset: -14, borderRadius: 10, padding: "22px 54px 18px", textAlign: "center", boxShadow: "0 14px 0 rgba(0,0,0,.35), 0 20px 40px rgba(0,0,0,.35)" }}>
+        <div style={{ font: `400 ${big.length > 8 ? 92 : 112}px/1 ${font.round}`, color: "#1c1714", whiteSpace: "nowrap" }}>{big}</div>
+        {small && <div style={{ font: `700 34px/1 ${font.display}`, color: "#b0281f", letterSpacing: 5, marginTop: 10, whiteSpace: "nowrap" }}>{small.toUpperCase()}</div>}
+      </div>
     </div>
   );
 }

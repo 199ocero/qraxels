@@ -14,20 +14,20 @@ export type Setting = {
   haze: string; // the fog: what the far ground fades into
   ground: string; // the surface the whole world stands on
   layers: Layer[]; // far to near
-  weather?: "snow" | "dust" | "rain" | "fireflies" | "embers";
+  weather?: "rain"; // no floating snow, dust, fireflies or embers: circles over the picture (user, 2026-12-16)
   sun: [string, number]; hemi: [string, string, number]; rim: [string, number];
 };
 
 const ALL = {
   desert: {
-    say: "a desert at sunset: sand dunes, red rock mesas and cacti under an orange and purple sky, blowing dust",
-    sky: ["#2a1b47", "#b44a6a", "#f6a45a"], extra: ["sun"], haze: "#b8705e", ground: "sand", weather: "dust",
+    say: "a desert at sunset: sand dunes, red rock mesas and cacti under an orange and purple sky",
+    sky: ["#2a1b47", "#b44a6a", "#f6a45a"], extra: ["sun"], haze: "#b8705e", ground: "sand",
     layers: [{ paint: "mesas", z: -70, h: 42, color: "#83414c", tile: 90 }, { paint: "mesas", z: -46, h: 24, color: "#a2513f", tile: 70 }, { paint: "dunes", z: -26, h: 7, color: "#c98a5a", tile: 40 }],
     sun: ["#ffb57a", 2.4], hemi: ["#ffb99a", "#5a3a2a", 0.5], rim: ["#ff8fa8", 0.9],
   },
   snow: {
-    say: "a snowy mountain town at blue dusk: deep snow, snowbanks, pine trees, white peaks behind, snow falling",
-    sky: ["#0d1838", "#3d5d9a", "#b4c2e2"], extra: ["stars"], haze: "#7d8db5", ground: "snow", weather: "snow",
+    say: "a snowy mountain town at blue dusk: deep snow, snowbanks, pine trees, white peaks behind",
+    sky: ["#0d1838", "#3d5d9a", "#b4c2e2"], extra: ["stars"], haze: "#7d8db5", ground: "snow",
     layers: [{ paint: "peaks", z: -72, h: 58, color: "#4d5c88", tile: 110 }, { paint: "peaks", z: -48, h: 30, color: "#5f6f9a", tile: 70 }, { paint: "pines", z: -26, h: 15, color: "#22324c", tile: 30 }],
     sun: ["#d6e2ff", 1.7], hemi: ["#c2d0f4", "#7a8296", 0.75], rim: ["#9fc0ff", 1.0],
   },
@@ -38,8 +38,8 @@ const ALL = {
     sun: ["#c8d4ff", 1.3], hemi: ["#8f9cd8", "#2a2630", 0.4], rim: ["#ff7fd0", 1.0],
   },
   jungle: {
-    say: "a tropical jungle at dusk: giant leaves, palms and vines, misty green hills, fireflies",
-    sky: ["#14233a", "#3f6a6a", "#e8b672"], extra: ["clouds"], haze: "#557560", ground: "grass", weather: "fireflies",
+    say: "a tropical jungle at dusk: giant leaves, palms and vines, misty green hills",
+    sky: ["#14233a", "#3f6a6a", "#e8b672"], extra: ["clouds"], haze: "#557560", ground: "grass",
     layers: [{ paint: "peaks", z: -70, h: 40, color: "#2f4c4a", tile: 90 }, { paint: "canopy", z: -44, h: 22, color: "#233d30", tile: 50 }, { paint: "palms", z: -24, h: 16, color: "#16291f", tile: 30 }],
     sun: ["#ffd29a", 1.9], hemi: ["#b8e0c0", "#3a4a2a", 0.55], rim: ["#ffb070", 0.8],
   },
@@ -63,15 +63,53 @@ const ALL = {
   },
   arctic: {
     say: "the frozen arctic at night: ice and snow, icebergs, green and purple northern lights across a starry sky",
-    sky: ["#020a14", "#08263a", "#1f5060"], extra: ["aurora", "stars"], haze: "#24485a", ground: "snow", weather: "snow",
+    sky: ["#020a14", "#08263a", "#1f5060"], extra: ["aurora", "stars"], haze: "#24485a", ground: "snow",
     layers: [{ paint: "peaks", z: -76, h: 34, color: "#1c3a50", tile: 110 }, { paint: "icebergs", z: -40, h: 14, color: "#5f8aa6", tile: 60 }],
     sun: ["#a8ffe0", 1.4], hemi: ["#8fe0d0", "#405060", 0.6], rim: ["#d08fff", 1.1],
   },
   volcano: {
-    say: "a black volcanic island at night: dark rock, a volcano glowing with lava behind, embers floating in the air",
-    sky: ["#120608", "#3a0e10", "#a3341c"], extra: ["clouds"], haze: "#4a1a14", ground: "rock", weather: "embers",
+    say: "a black volcanic island at night: dark rock, a volcano glowing with lava behind",
+    sky: ["#120608", "#3a0e10", "#a3341c"], extra: ["clouds"], haze: "#4a1a14", ground: "rock",
     layers: [{ paint: "volcano", z: -72, h: 55, color: "#1e0e10", tile: 150 }, { paint: "peaks", z: -42, h: 16, color: "#2a1414", tile: 60 }],
     sun: ["#ff9a6a", 1.6], hemi: ["#ff8a5a", "#201010", 0.45], rim: ["#ff5a2a", 1.2],
+  },
+  // The steps videos' own (2026-12-16, the reference reel's sunny town); server/howto-looks.ts keeps it out of the how-tos.
+  suburb: {
+    say: "a sunny American suburb in the daytime: tree-lined streets, painted wooden houses with front lawns, porches and picket fences, under a blue sky with white clouds",
+    sky: ["#3f86d8", "#7fb6ec", "#d4e8f6"], extra: ["clouds"], haze: "#b9d3e6", ground: "grass",
+    layers: [{ paint: "dunes", z: -78, h: 7, color: "#a7c4c0", tile: 110 }, { paint: "canopy", z: -52, h: 8, color: "#6f9e7a", tile: 60 }, { paint: "houses", z: -30, h: 8, color: "#b9c4d2", tile: 50 }],
+    sun: ["#fff4e0", 2.8], hemi: ["#cfe6ff", "#6a7a4a", 1.0], rim: ["#ffffff", 0.5],
+  },
+  // More sunny daytime places for the steps videos (user, 2026-12-16: "same house, same world… same scenes in other projects").
+  downtown: {
+    say: "a sunny big-city downtown in the daytime: glass and brick apartment towers, crosswalks, a subway stair, shop fronts and rooftops under a clear blue sky",
+    sky: ["#2f7fd6", "#7db8ee", "#dceaf6"], extra: ["clouds"], haze: "#b7c9dc", ground: "asphalt",
+    layers: [{ paint: "skyline", z: -76, h: 70, color: "#8fa6c2", tile: 80 }, { paint: "skyline", z: -50, h: 44, color: "#6f86a6", tile: 60 }, { paint: "skyline", z: -28, h: 22, color: "#5a6a84", tile: 45 }],
+    sun: ["#fff4e0", 2.7], hemi: ["#d6e8ff", "#5a5a60", 0.95], rim: ["#ffffff", 0.5],
+  },
+  seaside: {
+    say: "a sunny seaside town at noon: a boardwalk, beach houses on stilts, a pier, palm trees and turquoise ocean under a bright blue sky",
+    sky: ["#2a86d8", "#78c2ee", "#e2f2f6"], extra: ["sun", "clouds"], haze: "#a6d6e2", ground: "sand",
+    layers: [{ paint: "ocean", z: -80, h: 12, color: "#2fa2c0", tile: 120 }, { paint: "peaks", z: -68, h: 10, color: "#7fa8b0", tile: 110 }, { paint: "palms", z: -27, h: 16, color: "#3f7a4a", tile: 34 }],
+    sun: ["#fff2d0", 2.8], hemi: ["#d8f0ff", "#9a8a60", 1.0], rim: ["#ffffff", 0.5],
+  },
+  mountain: {
+    say: "a sunny snowy mountain town in the daytime: log cabins, a ski lift, snowbanks and pine trees, white peaks under a deep blue sky",
+    sky: ["#1f6ad0", "#6aa8ea", "#dfeaf6"], extra: ["sun", "clouds"], haze: "#c4d4e6", ground: "snow",
+    layers: [{ paint: "peaks", z: -72, h: 56, color: "#8a9cc0", tile: 110 }, { paint: "peaks", z: -48, h: 28, color: "#6f84a8", tile: 70 }, { paint: "pines", z: -26, h: 15, color: "#2a4a3a", tile: 30 }],
+    sun: ["#fffaf0", 2.6], hemi: ["#e0ecff", "#8a8a90", 1.0], rim: ["#ffffff", 0.5],
+  },
+  southwest: {
+    say: "a sunny desert town in the American Southwest at midday: adobe houses, a gas station, a diner, cacti and red rock mesas under a hot blue sky",
+    sky: ["#3a86d4", "#8cc2ea", "#f2e6cf"], extra: ["sun"], haze: "#e0c4a0", ground: "sand",
+    layers: [{ paint: "mesas", z: -70, h: 40, color: "#c0704a", tile: 90 }, { paint: "mesas", z: -46, h: 22, color: "#d08a5a", tile: 70 }, { paint: "dunes", z: -26, h: 6, color: "#e0b080", tile: 40 }],
+    sun: ["#fff0d0", 2.9], hemi: ["#ffe8cc", "#8a6a4a", 0.95], rim: ["#ffffff", 0.5],
+  },
+  countryside: {
+    say: "sunny American farm country in the daytime: a red barn, a farmhouse, a silo, wooden fences and green rolling fields under a blue sky with white clouds",
+    sky: ["#3a8ad8", "#86c0ec", "#e6f0f2"], extra: ["clouds"], haze: "#c0d6c4", ground: "grass",
+    layers: [{ paint: "dunes", z: -78, h: 9, color: "#8fb48a", tile: 110 }, { paint: "dunes", z: -52, h: 6, color: "#7aa86a", tile: 70 }, { paint: "canopy", z: -30, h: 7, color: "#4f8050", tile: 50 }],
+    sun: ["#fff4e0", 2.8], hemi: ["#d6ecff", "#6a7a4a", 1.0], rim: ["#ffffff", 0.5],
   },
 } satisfies Record<string, Setting>;
 export type SettingName = keyof typeof ALL;
@@ -128,6 +166,17 @@ const PAINT: Record<string, Painter> = {
       for (let y = top + 8; y < TH - 6; y += 12) for (let wx = x + 5; wx < x + bw - 6; wx += 9) if (r() < lit) { g.fillStyle = warm ? `rgba(255,${200 + r() * 40},${110 + r() * 60},.9)` : `rgba(${150 + r() * 60},210,255,.85)`; g.fillRect(wx, y, 5, 7); }
       if (r() > 0.7) { g.fillStyle = c; g.fillRect(x + bw / 2 - 1, top - 30, 3, 30); g.fillStyle = "#ff3030"; g.beginPath(); g.arc(x + bw / 2, top - 31, 3, 0, 7); g.fill(); }
       x += bw + (r() > 0.6 ? 2 + r() * 6 : 0);
+    }
+  },
+  houses: (g, c, r) => {
+    g.fillStyle = "#5f8f4f"; g.fillRect(0, TH * 0.88, TW, TH); // lawns
+    for (let x = 6; x < TW - 40;) {
+      const bw = Math.min(TW - 6 - x, 46 + r() * 36), top = TH * (0.6 + r() * 0.14), roof = bw * 0.42;
+      g.fillStyle = lighter(c, r() * 0.35); g.fillRect(x, top, bw, TH - top);
+      g.fillStyle = new THREE.Color(c).multiplyScalar(0.45).getStyle(); g.beginPath(); g.moveTo(x - 4, top); g.lineTo(x + bw / 2, top - roof); g.lineTo(x + bw + 4, top); g.closePath(); g.fill();
+      g.fillStyle = "rgba(50,70,100,.6)"; for (const k of [0.22, 0.62]) g.fillRect(x + bw * k, top + 10, bw * 0.16, 14);
+      x += bw + 10 + r() * 26;
+      if (r() > 0.35) { g.fillStyle = r() > 0.5 ? "#3f7a3a" : "#4f8a44"; const k = 16 + r() * 14; g.beginPath(); g.arc(x - 8, TH * 0.86 - k, k, 0, 7); g.fill(); }
     }
   },
   pines: (g, c, r) => {
@@ -239,30 +288,5 @@ export function buildBackdrop(root: THREE.Scene, name: SettingName) {
 
 // The weather, drawn over the finished frame.
 export function weatherOn(g: CanvasRenderingContext2D, kind: Setting["weather"], f: number, w: number, h: number) {
-  if (!kind) return;
-  if (kind === "rain") return rainOn(g, f, w, h);
-  const r = rand(kind.length * 977);
-  const u = w / 1080;
-  g.save();
-  if (kind === "snow") for (let i = 0; i < 230; i++) {
-    const [x0, off, speed, near] = [r(), r(), 0.0025 + r() * 0.004, r()];
-    const y = ((off + f * speed * (0.5 + near)) % 1.1) * h - h * 0.05;
-    const x = ((x0 + 0.012 * Math.sin(f * 0.04 + i)) % 1) * w;
-    g.fillStyle = `rgba(255,255,255,${0.35 + near * 0.55})`; g.beginPath(); g.arc(x, y, (1.5 + near * 4.5) * u, 0, 7); g.fill();
-  }
-  if (kind === "dust") {
-    for (let i = 0; i < 3; i++) { const y = h * (0.3 + i * 0.22), x = (((f * (1.5 + i)) / w + r()) % 1) * w * 1.6 - w * 0.3; const q = g.createRadialGradient(x, y, 0, x, y, w * 0.5); q.addColorStop(0, "rgba(240,180,130,.12)"); q.addColorStop(1, "rgba(240,180,130,0)"); g.fillStyle = q; g.fillRect(0, y - w * 0.5, w, w); }
-    for (let i = 0; i < 90; i++) { const [x0, y0, sp, near] = [r(), r(), 0.002 + r() * 0.004, r()]; const x = ((x0 + f * sp) % 1) * w, y = (y0 + 0.01 * Math.sin(f * 0.05 + i)) * h; g.fillStyle = `rgba(255,220,180,${0.2 + near * 0.4})`; g.beginPath(); g.arc(x, y, (1 + near * 2.5) * u, 0, 7); g.fill(); }
-  }
-  if (kind === "fireflies" || kind === "embers") for (let i = 0; i < (kind === "embers" ? 80 : 34); i++) {
-    const [x0, y0, ph, near] = [r(), r(), r() * 7, r()];
-    const x = (x0 + 0.03 * Math.sin(f * 0.03 + ph)) * w;
-    const y = kind === "embers" ? (((y0 - f * (0.002 + near * 0.003)) % 1) + 1) % 1 * h : (y0 * 0.7 + 0.25 + 0.02 * Math.cos(f * 0.04 + ph)) * h;
-    const k = kind === "embers" ? 0.5 + 0.5 * Math.sin(f * 0.3 + ph) : Math.max(0, Math.sin(f * 0.08 + ph));
-    const rad = (kind === "embers" ? 2 + near * 3 : 3 + near * 5) * u;
-    const q = g.createRadialGradient(x, y, 0, x, y, rad * 4);
-    q.addColorStop(0, kind === "embers" ? `rgba(255,170,70,${k})` : `rgba(220,255,120,${k})`); q.addColorStop(1, "rgba(255,120,40,0)");
-    g.fillStyle = q; g.fillRect(x - rad * 4, y - rad * 4, rad * 8, rad * 8);
-  }
-  g.restore();
+  if (kind === "rain") rainOn(g, f, w, h);
 }
