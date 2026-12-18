@@ -135,7 +135,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, { ok: true });
         // Topic ideas from this week's money news (Sonnet with web search, a minute or two).
         case "/api/pitch":
-          return send(res, 200, await pitch());
+          return send(res, 200, await pitch(String(b.layout ?? "")));
         case "/api/retry":
           office.retry(String(b.id));
           return send(res, 200, { ok: true });

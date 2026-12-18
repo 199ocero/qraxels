@@ -122,22 +122,26 @@ export function GateCard({ p }: { p: State }) {
   );
 }
 
-function Message({ m, last, onOpen }: { m: ChatMsg; last: boolean; onOpen: (id: string) => void }) {
+// `grouped`: same sender and project as the message above, so its name and project tag are not repeated.
+function Message({ m, last, grouped, onOpen }: { m: ChatMsg; last: boolean; grouped: boolean; onOpen: (id: string) => void }) {
   const p = m.project ? sim.projects.get(m.project) : undefined;
   const isYou = m.from === "You";
   const failed = p && Object.values(p.steps).includes("failed");
+  const gate = last && p && m.gate && p.gate === m.gate;
   return (
-    <li className={isYou ? "you" : ""}>
-      <div className="meta">
-        <b style={{ color: colorOf(m.from) }}>{m.from}</b>
-        {p && (
-          <button className="chip" style={{ background: p.color }} title={`Open "${p.topic}" in Projects`} onClick={() => onOpen(p.id)}>
-            {p.topic.slice(0, 26)}
-          </button>
-        )}
-      </div>
+    <li className={["msg", isYou && "you", grouped && "grouped", gate && "wide"].filter(Boolean).join(" ")}>
+      {!grouped && (
+        <div className="meta">
+          {!isYou && <b style={{ color: colorOf(m.from) }}>{m.from}</b>}
+          {p && !(isYou && m.text === p.topic) && (
+            <button className="chip" style={{ "--c": p.color } as React.CSSProperties} title={`Open "${p.topic}" in Projects`} onClick={() => onOpen(p.id)}>
+              {p.topic}
+            </button>
+          )}
+        </div>
+      )}
       <div className="text">{m.text}</div>
-      {last && p && m.gate && p.gate === m.gate && <GateCard p={p} />}
+      {gate && <GateCard p={p} />}
       {last && failed && /^(I got stuck|Stopped\.)/.test(m.text) && (
         <button onClick={() => api("retry", { id: p!.id })}>Retry</button>
       )}
@@ -182,7 +186,7 @@ export function Chat({ project, setProject, onOpen }: { project: string | null; 
     setPitching(true);
     setError("");
     try {
-      setIdeas(((await api("pitch", {})) as Partial<Pitch>).ideas ?? []);
+      setIdeas(((await api("pitch", { layout })) as Partial<Pitch>).ideas ?? []);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -203,45 +207,64 @@ export function Chat({ project, setProject, onOpen }: { project: string | null; 
       <ul className="scroll">
         {chat.length === 0 && !project && <li className="empty">Hand Sky a topic below, like "Why you're still broke at 30". The team takes it from there and brings the script and the video to your desk for approval.</li>}
         {chat.map((m, i) => (
-          <Message key={i} m={m} last={lastIdx.get(m.project ?? "") === i} onOpen={onOpen} />
+          <Message key={i} m={m} last={lastIdx.get(m.project ?? "") === i} grouped={chat[i - 1]?.from === m.from && chat[i - 1]?.project === m.project} onOpen={onOpen} />
         ))}
         <li ref={end} className="end" />
       </ul>
       {ideas.length > 0 && (
-        <ul className="ideas" aria-label="Topic ideas">
+        <section className="ideas" aria-label="Topic ideas">
+          <header>
+            <b>Topic ideas</b>
+            <span className="hint">Pick one to fill the box</span>
+            <button type="button" className="icon" onClick={() => setIdeas([])} aria-label="Close topic ideas">
+              ×
+            </button>
+          </header>
+          <ul>
           {ideas.map((x) => (
             <li key={x.title}>
               <button type="button" onClick={() => (setTopic(x.title), setLayout(x.layout))} title={`First line: ${x.hook}`}>
                 <b>{x.title}</b>
                 <span>
-                  {x.series} · {x.layout === "long" ? "long" : "Short"} · {x.why_now}
+                  {[x.series, x.layout === "long" && "long", x.why_now].filter(Boolean).join(" · ")}
                 </span>
               </button>
             </li>
           ))}
-        </ul>
+          </ul>
+        </section>
       )}
-      <form onSubmit={send}>
+      <form className="composer" onSubmit={send}>
         {error && <p className="error">{error}</p>}
+        <textarea
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), e.currentTarget.form?.requestSubmit())}
+          placeholder={project ? "Start another project…" : "Hand a topic to the team…"}
+          maxLength={200}
+          rows={2}
+          aria-label="New topic"
+        />
+        <div className="bar">
         <select value={layout} onChange={(e) => setLayout(e.target.value)} aria-label="Video style">
-          <option value="short">Short · B&amp;W money story (&lt;60s)</option>
-          <option value="howto">How to build · 3D money Short (&lt;60s)</option>
-          <option value="steps">Do not… 5 steps · 3D money move (&lt;60s)</option>
-          <option value="drama">"In this town" drama · funny then sad story (~2:45)</option>
-          <option value="barangay">"In Our Barangay" · neighbors comedy episode (~55 s)</option>
+          <option value="short">B&amp;W money story</option>
+          <option value="howto">How to build</option>
+          <option value="steps">Do not… 5 steps</option>
+          <option value="drama">"In this town" drama</option>
+          <option value="barangay">Barangay comedy</option>
           <option value="explained">Story Short (vertical)</option>
           <option value="blender">Blender Short (stick figures)</option>
           <option value="mono">Motivation</option>
           <option value="built">How it was built</option>
-          <option value="long">Explained · long (16:9)</option>
+          <option value="long">Explained (long)</option>
         </select>
-        <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={project ? "Start another project…" : "Hand a topic to the team…"} maxLength={200} aria-label="New topic" />
-        <button type="submit" disabled={!topic.trim()}>
+        <button type="button" className="suggest" disabled={pitching} onClick={suggest} title="Sky suggests topics for the chosen style">
+          {pitching ? "Thinking…" : "Suggest topics"}
+        </button>
+        <button type="submit" className="send" disabled={!topic.trim()}>
           Send
         </button>
-        <button type="button" className="suggest" disabled={pitching} onClick={suggest}>
-          {pitching ? "Sky is reading the news…" : "Suggest topics"}
-        </button>
+        </div>
       </form>
     </>
   );

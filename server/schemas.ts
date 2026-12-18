@@ -360,14 +360,14 @@ export const CoverCheck = z.object({ ok: z.boolean(), note: z.string() });
 
 // Topic ideas for the channel (prompts/pitch.md), each already packaged with its title and opening line.
 // Shorts are true money stories with big stakes, told the RicksClips way (user, 2026-12-03).
-export const SERIES = ["Cons & scams", "Heists & bluffs", "Big bets", "Clever business"] as const;
+export const SERIES = ["Cons & scams", "Heists & bluffs", "Big bets", "Clever business", "How to build"] as const;
 export const Pitch = z.object({
   ideas: z.array(z.object({
     title: z.string().min(1).max(70),
     hook: z.string().min(1),
     series: z.enum(SERIES),
     why_now: z.string().min(1),
-    layout: z.enum(["short", "long"]),
+    layout: z.enum(["short", "long", "howto"]),
   })).min(5).max(10),
 });
 export type Pitch = z.infer<typeof Pitch>;

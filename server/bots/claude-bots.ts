@@ -181,6 +181,8 @@ export function placeIssues(beats: { place?: string }[]): string[] {
   const out = [...count].filter(([, n]) => n > 3).map(([p, n]) => `${n} beats happen at "${p}"; at most 3 may, so move the others somewhere new`);
   if (count.size < 5) out.push(`the video has only ${count.size} places; use at least 5 that look nothing alike`);
   if (at.some((p, i) => i > 1 && p === at[i - 1] && p === at[i - 2])) out.push("three beats in a row are in the same place; go somewhere else by the third");
+  // Burger and loan shark cut to a new place for the first "But" at 3.8 s and lost ~30% there; diamond stayed and lost ~12% (Facebook, 2026-12-17).
+  if (at.length > 1 && at[1] !== at[0]) out.push(`the second beat happens in the hook's place ("${at[0]}") with the hook's object; move somewhere new from the third beat`);
   return out;
 }
 export function howtoIssues(beats: { section?: string; narration: string }[]): string[] {
@@ -383,9 +385,12 @@ export const researchText = (r: Research) =>
   `Research done today (${today()}). Build the video on these facts: they are newer than your memory, so where they differ, they win. When the title or a line says "this year", "now" or "today", use the newest figure here. Anything else you state from memory still goes in flagged_claims.\nWhat's new: ${r.news}\n${r.facts.map((x) => `- ${x.fact} (${x.date})`).join("\n")}\n`;
 
 // Made-up swap-story ideas for the channel (prompts/pitch.md, no web search); never repeats a past topic.
-export async function pitch(signal?: AbortSignal): Promise<Pitch> {
-  const past = [...list(), ...listArchived()].map((p) => `- ${p.topic}`).join("\n") || "- none yet";
-  return runClaude({ model: SONNET, prompt: fill("pitch", { today: today(), past }), schema: Pitch, timeoutMs: 4 * 60_000, signal });
+// With layout "howto": how-to topics ranked by the page's real views (prompts/pitch-howto.md).
+export async function pitch(layout = "", signal?: AbortSignal): Promise<Pitch> {
+  // Old project folders get deleted, so TOPICS.md (the posted-topics log with views) is the real list of what's been made.
+  const log = join(ROOT, "TOPICS.md");
+  const past = [[...list(), ...listArchived()].map((p) => `- ${p.topic}`).join("\n"), existsSync(log) ? readFileSync(log, "utf8") : ""].filter(Boolean).join("\n\n") || "- none yet";
+  return runClaude({ model: SONNET, prompt: fill("pitch", { today: today(), past }, undefined, layout), schema: Pitch, timeoutMs: 4 * 60_000, signal });
 }
 
 // Checks each flagged claim with web search (Sonnet: it's lookup work, not writing).

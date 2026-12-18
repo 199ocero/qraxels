@@ -1189,7 +1189,8 @@ test("how to build videos: the ground opens only under an underground camera, an
   assert.notEqual(stepsLooksAt(0, [{ ...made[0], setting: "suburb" }]).setting, "suburb");
   const { placeIssues } = await import("./bots/claude-bots.ts");
   const at = (...p: string[]) => placeIssues([...p, "all"].map((place) => ({ place })));
-  assert.deepEqual(at("kitchen", "street", "Street", "bank", "shop", "home", "shop"), []);
+  assert.deepEqual(at("kitchen", "Kitchen", "street", "bank", "shop", "home", "shop"), []);
+  assert.match(at("kitchen", "ski lift", "street", "bank", "shop", "home").join(), /hook's place \("kitchen"\)/);
   assert.ok(at("shop", "shop", "shop", "shop", "home", "bank").length >= 3);
   const { greedyIssue, withLooks } = await import("./bots/howto.ts");
   assert.equal(greedyIssue('mood: "greedy"'), "");

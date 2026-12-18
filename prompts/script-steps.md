@@ -49,7 +49,7 @@ THE PICTURES (visual_idea, one per beat, at most 350 characters). One 3D world f
 - The hook's picture is staged this way: {{opening}}.
 - The promise and the payoff are seen from above: this place with a numbered pin over each thing you end up with.
 - The last picture is the two of you together in front of what you now have.
-- Give each beat its place in 1 to 4 words (`place`), the same words when the video comes back there. Use 5 to 8 places, at least half outdoors, at most 3 beats in one place and never three in a row.
+- Give each beat its place in 1 to 4 words (`place`), the same words when the video comes back there. Use 5 to 8 places, at least half outdoors, at most 3 beats in one place and never three in a row. The second beat stays in the hook's place with the hook's object (a cut to a new place right after the hook lost ~30% of viewers at second 4–5); move from the third beat.
 
 Field meanings:
 - title: the hook's first sentence as a title, at most 60 characters ("Do Not Buy Your First House With Your Partner").
